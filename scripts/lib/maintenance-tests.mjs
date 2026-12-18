@@ -72,6 +72,7 @@ export async function verifierMaintenance(database, sqlFile, runPsql) {
   await run(script);
   await run("supabase/tests/maintenance/01_contrats.sql");
   await concurrence(database, query);
+  await run("supabase/tests/maintenance/03_repetition.sql");
   await run("supabase/tests/maintenance/02_intervention.sql");
   await run(retirer);
   assert.equal(await query("select to_regnamespace('mpp_maintenance') is null and not exists " +
