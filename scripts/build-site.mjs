@@ -12,6 +12,7 @@ const runtime = [
   ".nojekyll",
   "js",
   "images/logo_mpp_280.webp",
+  "images/mpp-alpes.jpg",
   "vendor"
 ];
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## Alpha 0.13.0.4 - Interface MPP (proposition locale)
+
+- Unifie la connexion, les espaces joueur et officier, les formulaires et les tableaux.
+- Ajoute une navigation adaptée au rôle existant et six couleurs d’accent locales.
+- Conserve les contrôles d’accès et les deux correctifs de présences de la version 0.13.0.3.
+- Embarque le visuel alpin dans le manifeste Pages. Aucune modification du schéma de données.
+
+## Alpha 0.13.0.3 - Lecture des présences (proposition)
+
+- Conserve les créneaux enregistrés des présents et des remplaçants quand la
+  compétition est fermée. Les champs restent en lecture seule.
+- Indique clairement les journées sans compétition dans la vue officier.
+- Ajoute trois scénarios de régression sur ordinateur, tablette et mobile.
+
 ## Alpha 0.13.0.2 - Icônes d’actions (prévisualisation locale)
 
 - Ajoute un registre SVG local et sûr pour les boutons, sans dépendance externe ni

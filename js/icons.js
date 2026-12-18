@@ -3,6 +3,12 @@
 
   const espaceSVG = "http://www.w3.org/2000/svg";
   const definitions = Object.freeze({
+    menu: [["path", { d: "M3 6h18M3 12h18M3 18h18" }]],
+    grille: [["path", { d: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" }]],
+    panneau: [["rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }], ["path", { d: "M9 4v16" }]],
+    palette: [["path", { d: "M12 3a9 9 0 1 0 0 18c4 0-1-5.5 3.4-5.5H18c5 0 4.5-12.5-6-12.5M7 11h.3M10 7.5h.3M14.5 7.5h.3M17.5 11h.3" }]],
+    discord: [["path", { d: "M5.2 5.4 9 4.1l.6 1.5q2.4-.5 4.8 0l.6-1.5 3.8 1.3q3.5 5.2 3.1 11.8-1.8 1.6-5.3 2.7l-1.4-2M8.8 17.9l-1.4 2q-3.5-1.1-5.3-2.7-.4-6.6 3.1-11.8M6.7 16.8q5.3 2.4 10.6 0M10 12.5a1 1.4 0 1 1-2 0 1 1.4 0 1 1 2 0M16 12.5a1 1.4 0 1 1-2 0 1 1.4 0 1 1 2 0" }]],
+    activite: [["path", { d: "M2 12h5l3-9 4 18 3-9h5" }]],
     archive: [["rect", { x: "3", y: "4", width: "18", height: "4", rx: "1" }], ["path", { d: "M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" }], ["path", { d: "M10 12h4" }]],
     "arrow-left": [["path", { d: "m12 19-7-7 7-7" }], ["path", { d: "M19 12H5" }]],
     "arrow-up-down": [["path", { d: "m21 16-4 4-4-4" }], ["path", { d: "M17 20V4" }], ["path", { d: "m3 8 4-4 4 4" }], ["path", { d: "M7 4v16" }]],

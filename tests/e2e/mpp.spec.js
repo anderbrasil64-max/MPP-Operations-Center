@@ -8,11 +8,11 @@ async function installerSupabaseSimule(page, options = {}) {
   const status = options.status || "Actif";
   const discordLie = options.discordLie === true;
   const adminExpired = options.adminExpired === true;
-  await page.addInitScript(({ roleValue, statusValue, discordLieValue, adminExpiredValue }) => {
+  await page.addInitScript(({ roleValue, statusValue, discordLieValue, adminExpiredValue, closed, emptyDay, participation }) => {
     const playerToken = "a".repeat(64);
     const adminToken = "b".repeat(64);
     const competition = {
-      id: 7, nom: "Compétition test", statut: "Ouverte", roles_autorises: "Soldat,Officier,SuperAdmin",
+      id: 7, nom: "Compétition test", statut: closed ? "Fermée" : "Ouverte", roles_autorises: "Soldat,Officier,SuperAdmin",
       description: "Fixture sans donnée réelle", fermeture_auto_active: false,
       notification_presence_active: true, heure_notification_presence: "19:00:00",
       rappel_presence_active: true, heure_rappel_presence: "17:00:00"
@@ -22,7 +22,7 @@ async function installerSupabaseSimule(page, options = {}) {
       { id: 1, pseudo: "Officier Test", roles: roleValue, statut: "Actif", discordId: roleValue === "SuperAdmin" ? "100000000000000001" : null, discordUsername: "CompteTest", discordLie: true, derniereConnexion: "2026-07-14T12:00:00Z", codeAccesConfigure: true, credentialAdminConfigure: true },
       { id: 2, pseudo: "Joueur Fixture", roles: "Soldat", statut: "Actif", discordId: null, discordUsername: "", discordLie: false, derniereConnexion: null, codeAccesConfigure: true }
     ];
-    const presences = [{ id: 1, competition_id: 7, joueur_id: 1, pseudo: "Officier Test", date_competition: "2026-07-15", statut: "Présent", horaires_disponibles: "21:00" }];
+    const presences = [{ id: 1, competition_id: 7, joueur_id: 1, pseudo: "Officier Test", date_competition: "2026-07-15", statut: participation, horaires_disponibles: "21:00" }];
     window.__mppCalls = [];
     window.supabase = {
       createClient() {
@@ -76,6 +76,7 @@ async function installerSupabaseSimule(page, options = {}) {
               if (params.p_action === "dates_competition") return { data: { succes: true, dates }, error: null };
               if (["tableau_presences", "sans_reponse"].includes(params.p_action)) return { data: { succes: true, joueurs, dates, presences }, error: null };
               if (params.p_action === "aujourdhui") {
+                if (emptyDay) return { data: { succes: true, dates: [], competitions: [], joueurs: [], presences: [], rappels: [] }, error: null };
                 const date = params.p_payload.date;
                 return { data: {
                   succes: true,
@@ -112,7 +113,11 @@ async function installerSupabaseSimule(page, options = {}) {
         };
       }
     };
-  }, { roleValue: role, statusValue: status, discordLieValue: discordLie, adminExpiredValue: adminExpired });
+  }, {
+    roleValue: role, statusValue: status, discordLieValue: discordLie, adminExpiredValue: adminExpired,
+    closed: options.closed === true, emptyDay: options.emptyDay === true,
+    participation: options.participation || "Présent"
+  });
   await page.route("**/", async (route) => {
     const response = await route.fetch();
     const html = await response.text();
@@ -226,7 +231,7 @@ test("connexion, protection XSS et absence de credential persiste", async ({ pag
   const consoleErrors = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   await page.goto("/");
-  await expect(page.getByText("Alpha 0.13.0.2 - Security & Reliability")).toBeVisible();
+  await expect(page.getByText("Alpha 0.13.0.4 - Interface MPP")).toBeVisible();
   const payload = "<img src=x onerror='globalThis.__xss=1'>";
   await page.getByLabel("Pseudo", { exact: true }).fill(payload);
   await page.getByLabel("Code d’accès", { exact: true }).fill("code-test-valide");
@@ -281,9 +286,9 @@ test("le dashboard officier repose sur l action RPC agregee", async ({ page }) =
   await connecterJoueur(page, "Officier Test");
   await ouvrirEspaceAdmin(page);
   await expect(page.getByRole("heading", { name: "Tableau de bord officier" })).toBeVisible();
-  await expect(page.getByRole("article").filter({ hasText: "👥 Joueurs" })).toContainText("Total :2");
-  await expect(page.getByRole("article").filter({ hasText: "🕊️ Activité" })).toContainText("Connectés ≤ 30 jours :2");
-  await expect(page.getByRole("article").filter({ hasText: "🏆 Compétitions" })).toContainText("🟠 Brouillons :1");
+  await expect(page.getByRole("article").filter({ hasText: "Joueurs" }).locator(".dashboard-metric").filter({ hasText: "Total" }).locator("strong")).toHaveText("2");
+  await expect(page.getByRole("article").filter({ hasText: "Activité" }).locator(".dashboard-metric").filter({ hasText: "Connectés ≤ 30 jours" }).locator("strong")).toHaveText("2");
+  await expect(page.getByRole("article").filter({ hasText: "Compétitions" }).locator(".dashboard-metric").filter({ hasText: "Brouillons" }).locator("strong")).toHaveText("1");
   const actions = await page.evaluate(() => window.__mppCalls
     .filter((item) => item.name === "api_admin_site")
     .map((item) => item.action));
@@ -298,7 +303,7 @@ test("accessibilite critique et largeur mobile", async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath("login.png"), fullPage: true });
 });
 
-test("accueil et tableau officier conservent des proportions compactes et responsives", async ({ page }, testInfo) => {
+test("accueil et tableau officier adaptent les cartes et le menu au format", async ({ page }, testInfo) => {
   await installerSupabaseSimule(page, { role: "SuperAdmin", discordLie: true });
   await page.addInitScript({ path: require.resolve("axe-core/axe.min.js") });
   await connecterJoueur(page, "Officier Test");
@@ -316,7 +321,21 @@ test("accueil et tableau officier conservent des proportions compactes et respon
       debordement: document.documentElement.scrollWidth - document.documentElement.clientWidth
     };
   });
-  expect(accueil.largeur).toBeLessThanOrEqual(622);
+  expect(accueil.largeur).toBeLessThanOrEqual(accueil.viewport);
+  const menu = page.getByRole("navigation", { name: "Navigation du clan" });
+  if (accueil.viewport < 980) {
+    await expect(menu).toBeHidden();
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  } else {
+    await expect(menu).toBeVisible();
+    const panneau = await page.locator(".accueil-grille").boundingBox();
+    const rail = await menu.boundingBox();
+    expect(panneau.x).toBeGreaterThanOrEqual(rail.x + rail.width);
+    expect(panneau.width).toBeGreaterThan(650);
+  }
   expect(Math.abs(accueil.gauche - ((accueil.viewport - accueil.largeur) / 2))).toBeLessThanOrEqual(2);
   expect(accueil.colonnesPremiereLigne).toBe(accueil.viewport <= 760 ? 1 : 2);
   expect(accueil.debordement).toBeLessThanOrEqual(1);
@@ -345,17 +364,40 @@ test("accueil et tableau officier conservent des proportions compactes et respon
       debordement: document.documentElement.scrollWidth - document.documentElement.clientWidth
     };
   });
-  expect(tableau.largeur).toBeLessThanOrEqual(1102);
+  expect(tableau.largeur).toBeLessThanOrEqual(tableau.viewport);
   expect(Math.abs(tableau.gauche - ((tableau.viewport - tableau.largeur) / 2))).toBeLessThanOrEqual(2);
   expect(tableau.nombreCartes).toBe(3);
   expect(tableau.cartesPremiereLigne).toBe(tableau.viewport > 1000 ? 3 : (tableau.viewport > 700 ? 2 : 1));
-  expect(tableau.actionsPremiereLigne).toBe(tableau.viewport > 1000 ? 5 : (tableau.viewport > 760 ? 2 : 1));
+  expect(tableau.actionsPremiereLigne).toBe(tableau.viewport > 1000 ? 4 : (tableau.viewport > 760 ? 2 : 1));
+  await expect(page.locator(".officer-dashboard .affiche-clan").getByRole("button", { name: "Présences du jour" })).toBeVisible();
   expect(tableau.retourPleineLargeur).toBe(true);
   expect(tableau.minHeight).toBe("auto");
   expect(tableau.debordement).toBeLessThanOrEqual(1);
   await auditerAxeEtDebordement(page, "tableau officier responsive");
   await auditerIconesBoutons(page, "tableau officier responsive");
   await page.screenshot({ path: testInfo.outputPath("tableau-officier-corrige.png"), fullPage: true });
+});
+
+test("menu du joueur et couleur locale restent indépendants des accès officier", async ({ page }) => {
+  await installerSupabaseSimule(page, { role: "Soldat" });
+  await connecterJoueur(page);
+  const menu = page.getByRole("navigation", { name: "Navigation du clan" });
+  await expect(page.getByRole("heading", { name: "Accueil" })).toBeVisible();
+  if (!(await menu.isVisible())) await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(menu.getByRole("button", { name: "Espace officier" })).toHaveCount(0);
+  await menu.getByRole("button", { name: "Apparence" }).click();
+  await page.getByRole("button", { name: "Menthe" }).click();
+  await page.getByRole("button", { name: "Terminer" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Accueil" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "menthe");
+  if (!(await menu.isVisible())) await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await menu.getByRole("button", { name: "Mes compétitions", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Mes compétitions" })).toBeVisible();
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page.getByRole("heading", { name: "Identification" })).toBeVisible();
+  await expect(menu).toBeHidden();
+  await expect(page.locator("#barre-clan")).toBeEmpty();
 });
 
 test("les boutons et la modale administrateur utilisent les icones locales accessibles", async ({ page }, testInfo) => {
@@ -479,6 +521,25 @@ test("les horaires sont neutralises pour une absence et les sauvegardes vides so
   await expect(page.getByLabel("21:00", { exact: true })).toBeDisabled();
   await expect(page.getByLabel("21:00", { exact: true })).not.toBeChecked();
 });
+
+for (const participation of ["Présent", "Remplaçant"]) {
+  test(`compétition fermée - horaires enregistrés en lecture seule pour ${participation}`, async ({ page }) => {
+    await installerSupabaseSimule(page, { closed: true, participation });
+    await connecterJoueur(page);
+    await page.getByRole("button", { name: "Consulter mes compétitions" }).click();
+    await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
+    await expect(page.locator("#presence-status-101")).toHaveValue(participation);
+    await expect(page.locator("#presence-status-101")).toBeDisabled();
+    const horaire = page.getByLabel("21:00", { exact: true });
+    await expect(horaire).toBeDisabled();
+    await expect(horaire).toBeChecked();
+    await expect(page.getByLabel("21:15", { exact: true })).not.toBeChecked();
+    await expect(page.getByLabel("21:15", { exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    await page.getByRole("button", { name: "Retour" }).click();
+    expect(await page.evaluate(() => window.__mppCalls.some((c) => c.action === "sauvegarder_presences"))).toBe(false);
+  });
+}
 
 test("la session joueur se restaure au refresh puis se revoque a la deconnexion", async ({ page }) => {
   await installerSupabaseSimule(page);
@@ -607,12 +668,24 @@ test("la rotation admin repose sur la session et ne redemande pas l ancien secre
   await expect(page.getByLabel("Confirmer")).toBeVisible();
 });
 
+test("journée sans compétition - message explicite et compteurs à zéro", async ({ page }) => {
+  await installerSupabaseSimule(page, { role: "Officier", emptyDay: true });
+  await connecterJoueur(page, "Officier Test");
+  await ouvrirEspaceAdmin(page);
+  await page.getByRole("button", { name: "Présences du jour" }).click();
+  await expect(page.locator(".today-list .stat-value")).toHaveText(["0", "0", "0", "0", "0"]);
+  await expect(page.getByText("Aucune compétition aujourd’hui.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page.getByRole("heading", { name: "Tableau de bord officier" })).toBeVisible();
+});
+
 test("les vues officier aujourd hui tableau et sans reponse restent navigables", async ({ page }) => {
   await installerSupabaseSimule(page, { role: "Officier" });
   await connecterJoueur(page, "Officier Test");
   await ouvrirEspaceAdmin(page);
   await page.getByRole("button", { name: "Présences du jour" }).click();
   await expect(page.getByText(/Activé à 17:00 — Rappel envoyé/)).toBeVisible();
+  await expect(page.getByText("Aucune compétition aujourd’hui.", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Consulter les présences" }).press("Enter");
   await expect(page.getByText("Tableau complet des présences")).toBeVisible();
   await page.getByRole("button", { name: "Présences du jour" }).click();

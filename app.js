@@ -1,7 +1,7 @@
 /* ==========================================================
    MPP OPERATIONS CENTER
    Orchestrateur frontend
-   Version Alpha 0.13.0.2 - Security & Reliability
+   Version Alpha 0.13.0.4 - Interface MPP
    ========================================================== */
 
 (function initialiserMPP(global) {
@@ -176,30 +176,60 @@
     return true;
   }
 
+  function dateDuClan() {
+    return UI.element("p", { className: "date-clan" }, new Intl.DateTimeFormat("fr-FR", {
+      weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris"
+    }).format(new Date()));
+  }
+
+  function cartouche(icone, libelle, texte, classe) {
+    return UI.element("div", { className: "cartouche " + classe }, [
+      global.MPPIcons.creerIcone(icone),
+      UI.element("div", {}, [UI.element("span", {}, libelle), UI.element("strong", {}, texte)])
+    ]);
+  }
+
+  function afficheClan(surtitre, titre, description, bouton) {
+    return UI.element("div", { className: "affiche-clan" }, [
+      UI.element("p", { className: "surtitre" }, [global.MPPIcons.creerIcone("trophy"), surtitre]),
+      UI.element("h3", {}, titre),
+      UI.element("p", { className: "accroche" }, description),
+      bouton
+    ]);
+  }
+
   function afficherAccueilConnecte() {
     const joueur = State.etat.utilisateur;
     if (!joueur) return afficherConnexion();
     State.etat.vue = "accueil";
-    const discordEtat = Discord.presentation(joueur);
-    const discord = UI.element("p", {
-      className: discordEtat.lie ? "discord-linked-state" : "discord-unlinked-state"
-    }, discordEtat.libelle);
-    const boutons = [UI.bouton("Consulter mes compétitions", afficherCompetitionsJoueur)];
-    if (!discordEtat.lie) {
-      boutons.push(UI.bouton("Lier mon compte Discord", afficherLiaisonDiscord, { className: "secondary-button" }));
+    global.MPPNavigation.selectionner("accueil");
+    const discord = Discord.presentation(joueur);
+    const equipe = UI.element("section", { className: "fiche-joueur" }, [
+      UI.element("h3", {}, "Mon profil"),
+      cartouche("users", "Pseudo", joueur.pseudo, "membre"),
+      cartouche("shield-check", "Rôles dans le clan", joueur.roles || "Aucun", "grade"),
+      cartouche("discord", "Liaison", discord.libelle, discord.lie ? "lie" : "attente")
+    ]);
+    const acces = [];
+    if (!discord.lie) {
+      acces.push(UI.bouton("Lier mon compte Discord", afficherLiaisonDiscord, { icon: "discord", className: "secondary-button" }));
     }
-    boutons.push(UI.bouton("Modifier mon code d’accès", afficherChangerCodeAcces, { className: "secondary-button" }));
+    acces.push(UI.bouton("Modifier mon code d’accès", afficherChangerCodeAcces, { className: "secondary-button" }));
     if (State.estOfficier()) {
-      boutons.push(UI.bouton("Accéder à l’espace officier", demanderAccesOfficier, { className: "secondary-button" }));
+      acces.push(UI.bouton("Accéder à l’espace officier", demanderAccesOfficier, { className: "secondary-button" }));
     }
-    boutons.push(UI.bouton("Se déconnecter", deconnexion, { className: "secondary-button" }));
-    const actionsAccueil = UI.actions(boutons);
-    actionsAccueil.classList.add("home-actions");
+    const raccourcis = UI.actions(acces);
+    raccourcis.classList.add("home-actions");
     UI.afficher(UI.panneau("Accueil", [
-      UI.element("p", { className: "connected-user" }, "Connecté : " + joueur.pseudo),
-      UI.element("p", {}, "Rôles : " + (joueur.roles || "Aucun")),
-      discord,
-      actionsAccueil
+      dateDuClan(),
+      UI.element("div", { className: "accueil-grille" }, [
+        afficheClan("World of Tanks", "Mes compétitions", "Retrouvez les événements du clan et renseignez vos disponibilités.",
+          UI.bouton("Consulter mes compétitions", afficherCompetitionsJoueur)),
+        equipe
+      ]),
+      UI.element("section", { className: "acces-clan" }, [
+        UI.element("h3", {}, "Accès rapides"), raccourcis
+      ])
     ], "form-zone home-screen"));
   }
 
@@ -285,6 +315,7 @@
   }
 
   async function afficherCompetitionsJoueur() {
+    global.MPPNavigation.selectionner("competitions");
     UI.chargement("Chargement des compétitions…");
     const resultat = await appelAPI("chargerCompetitions", { portee: "joueur" });
     if (!estSucces(resultat)) return afficherErreurPage(resultat.message, afficherAccueilConnecte);
@@ -292,7 +323,7 @@
     (resultat.competitions || []).forEach(function (competition) {
       liste.appendChild(UI.element("article", { className: "competition-card" }, [
         UI.element("h3", {}, competition.nom || "Compétition"),
-        UI.element("p", {}, "Statut : " + (competition.statut || "-")),
+        UI.element("p", { className: "competition-etat", dataset: { etat: competition.statut } }, competition.statut || "Statut inconnu"),
         UI.element("p", {}, competition.description || ""),
         UI.actions([UI.bouton("Ouvrir", function () { afficherPresenceCompetition(competition); })])
       ]));
@@ -304,6 +335,7 @@
   }
 
   async function afficherPresenceCompetition(competition) {
+    global.MPPNavigation.selectionner("competitions");
     UI.chargement("Chargement de vos présences…");
     const resultat = await appelAPI("chargerCompetitionComplete", { idCompetition: competition.id });
     if (!estSucces(resultat)) return afficherErreurPage(resultat.message, afficherCompetitionsJoueur);
@@ -311,6 +343,7 @@
       return [presence.dateCompetition, presence];
     }));
     const formulaire = UI.element("form", { className: "presence-form" });
+    if (!resultat.dates?.length) formulaire.appendChild(UI.element("p", {}, "Aucune date programmée."));
     const controles = [];
     (resultat.dates || []).forEach(function (date) {
       const presence = index.get(date.dateCompetition) || { statut: "Non renseigné", horairesDisponibles: "" };
@@ -333,10 +366,13 @@
       const initiale = Presences.valeurControle({ date, statut: statut.controle, cases });
       const controle = { date, statut: statut.controle, cases, initiale };
       function synchroniserHoraires() {
-        const autorises = Presences.autoriseHoraires(statut.controle.value) && resultat.peutRemplir !== false;
+        statut.controle.dataset.etat = statut.controle.value;
+        const statutCompatible = Presences.autoriseHoraires(statut.controle.value);
+        const autorises = statutCompatible && resultat.peutRemplir !== false;
         cases.forEach(function (item) {
           item.controle.disabled = !autorises;
-          if (!autorises) item.controle.checked = false;
+          // La fermeture bloque la saisie sans masquer les créneaux enregistrés.
+          if (!statutCompatible) item.controle.checked = false;
         });
         zoneHoraires.classList.toggle("schedule-options-disabled", !autorises);
       }
@@ -387,7 +423,8 @@
   }
 
   async function afficherLiaisonDiscord() {
-    const zone = UI.element("div", { className: "discord-link-zone" });
+    global.MPPNavigation.selectionner("discord");
+    const zone = UI.element("div", { className: "discord-link-zone" }, UI.element("p", {}, "Générez un code personnel, puis utilisez la commande /lier sur le Discord du clan."));
     const generer = UI.bouton("Générer un code de liaison", async function () {
       generer.disabled = true;
       zone.replaceChildren(UI.element("p", { role: "status" }, "Génération du code…"));
@@ -439,33 +476,34 @@
   }
 
   async function afficherEspaceOfficier() {
+    global.MPPNavigation.selectionner("tableau");
     if (!State.etat.accesAdmin) return demanderAccesOfficier();
+    State.etat.vue = "officier";
     UI.chargement("Chargement du tableau de bord…");
     const resultat = await appelAPI("chargerDonneesOfficierInitiales");
     if (!estSucces(resultat)) return gererErreurAdmin(resultat, afficherAccueilConnecte);
     const stats = UI.element("div", { className: "dashboard-grid" }, [
-      carteTableauDeBord("👥 Joueurs", [
+      carteTableauDeBord("Joueurs", "users", [
         ["Total", resultat.joueurs?.total || 0],
-        ["🟢 Actifs", resultat.joueurs?.actifs || 0],
-        ["⚪ Inactifs", resultat.joueurs?.inactifs || 0],
-        ["🔴 Suspendus", resultat.joueurs?.suspendus || 0]
+        ["Actifs", resultat.joueurs?.actifs || 0],
+        ["Inactifs", resultat.joueurs?.inactifs || 0],
+        ["Suspendus", resultat.joueurs?.suspendus || 0]
       ]),
-      carteTableauDeBord("🕊️ Activité", [
+      carteTableauDeBord("Activité", "activite", [
         ["Connectés ≤ 7 jours", resultat.joueurs?.connectes7Jours || 0],
         ["Connectés ≤ 30 jours", resultat.joueurs?.connectes30Jours || 0],
         ["Inactifs > 30 jours", resultat.joueurs?.inactifs30Jours || 0],
         ["Jamais connectés", resultat.joueurs?.jamaisConnectes || 0]
       ]),
-      carteTableauDeBord("🏆 Compétitions", [
-        ["🟢 Ouvertes", resultat.competitions?.ouvertes || 0],
-        ["🟠 Brouillons", resultat.competitions?.brouillon || 0],
-        ["🔒 Fermées", resultat.competitions?.fermees || 0],
-        ["📦 Archivées", resultat.competitions?.archivees || 0]
+      carteTableauDeBord("Compétitions", "trophy", [
+        ["Ouvertes", resultat.competitions?.ouvertes || 0],
+        ["Brouillons", resultat.competitions?.brouillon || 0],
+        ["Fermées", resultat.competitions?.fermees || 0],
+        ["Archivées", resultat.competitions?.archivees || 0]
       ])
     ]);
     const actionsPrincipales = UI.actions([
-      UI.bouton("Présences du jour", afficherAujourdHuiOfficier),
-      UI.bouton("Consulter les présences", afficherSelectionCompetitionOfficier),
+      UI.bouton("Consulter les présences", afficherSelectionCompetitionOfficier, { className: "secondary-button" }),
       UI.bouton("Gérer les compétitions", afficherGestionCompetitions, { className: "secondary-button" }),
       UI.bouton("Gérer les joueurs", afficherGestionJoueurs, { className: "secondary-button" }),
       UI.bouton("Journal d’activité", afficherJournalActivite, { className: "secondary-button" })
@@ -482,20 +520,22 @@
     ]);
     retour.classList.add("officer-return-actions");
     UI.afficher(UI.panneau("Tableau de bord officier", [
-      UI.element("p", { className: "officer-connected-user" }, "Connecté en tant que : " + (State.etat.utilisateur?.pseudo || "-")),
+      dateDuClan(),
       stats,
+      afficheClan("Suivi du clan", "Présences du jour", "Consultez les réponses du clan et les effectifs par créneau.",
+        UI.bouton("Présences du jour", afficherAujourdHuiOfficier)),
       actionsPrincipales,
       zoneSecondaire,
       retour
     ], "form-zone officer-dashboard"));
   }
 
-  function carteTableauDeBord(titre, lignes) {
+  function carteTableauDeBord(titre, icone, lignes) {
     return UI.element("article", { className: "dashboard-card" }, [
-      UI.element("h3", {}, titre),
+      UI.element("h3", {}, [global.MPPIcons.creerIcone(icone), titre]),
       lignes.map(function ([libelle, valeur]) {
         return UI.element("p", { className: "dashboard-metric" }, [
-          UI.element("span", {}, libelle + " :"),
+          UI.element("span", {}, libelle),
           UI.element("strong", {}, String(valeur))
         ]);
       })
@@ -503,7 +543,7 @@
   }
 
   function carteStat(libelle, valeur) {
-    return UI.element("article", { className: "stat-card" }, [
+    return UI.element("article", { className: "stat-card", dataset: { etat: libelle } }, [
       UI.element("strong", { className: "stat-value" }, String(valeur)),
       UI.element("span", { className: "stat-label" }, libelle)
     ]);
@@ -539,6 +579,7 @@
   }
 
   async function afficherGestionJoueurs() {
+    global.MPPNavigation.selectionner("effectif");
     if (!State.etat.accesAdmin) return demanderAccesOfficier();
     UI.chargement("Chargement des joueurs…");
     const resultat = await appelAPI("chargerJoueurs");
@@ -724,6 +765,7 @@
   }
 
   async function afficherGestionCompetitions() {
+    global.MPPNavigation.selectionner("gestion");
     if (!State.etat.accesAdmin) return demanderAccesOfficier();
     UI.chargement("Chargement des compétitions…");
     const resultat = await appelAPI("chargerCompetitions", { portee: "admin" });
@@ -740,7 +782,7 @@
       if (estSuperAdminConnecte()) actions.push(UI.bouton("Supprimer", function () { supprimerCompetition(competition); }, { className: "danger-button" }));
       liste.appendChild(UI.element("article", { className: "competition-card" }, [
         UI.element("h3", {}, competition.nom || "Compétition"),
-        UI.element("p", {}, "Statut : " + competition.statut),
+        UI.element("p", { className: "competition-etat", dataset: { etat: competition.statut } }, competition.statut || "Statut inconnu"),
         UI.element("p", {}, competition.description || ""),
         UI.actions(actions)
       ]));
@@ -913,6 +955,7 @@
   }
 
   async function afficherSelectionCompetitionOfficier() {
+    global.MPPNavigation.selectionner("presences");
     UI.chargement("Chargement des compétitions…");
     const resultat = await appelAPI("chargerCompetitions", { portee: "admin" });
     if (!estSucces(resultat)) return gererErreurAdmin(resultat);
@@ -920,7 +963,7 @@
     (resultat.competitions || []).forEach(function (competition) {
       liste.appendChild(UI.element("article", { className: "competition-card" }, [
         UI.element("h3", {}, competition.nom),
-        UI.element("p", {}, "Statut : " + competition.statut),
+        UI.element("p", { className: "competition-etat", dataset: { etat: competition.statut } }, competition.statut || "Statut inconnu"),
         UI.actions([
           UI.bouton("Consulter les présences", function () { afficherTableauPresencesOfficier(competition); }),
           UI.bouton("Voir les sans réponse", function () { afficherSansReponse(competition); }, { className: "secondary-button" })
@@ -933,6 +976,7 @@
   }
 
   async function afficherTableauPresencesOfficier(competition) {
+    global.MPPNavigation.selectionner("presences");
     UI.chargement("Chargement du tableau complet…");
     const resultat = await appelAPI("genererTableauPresences", { idCompetition: competition.id });
     if (!estSucces(resultat)) return gererErreurAdmin(resultat, afficherSelectionCompetitionOfficier);
@@ -941,7 +985,7 @@
       const disponibilites = ligne.disponibilites || [];
       return [ligne.pseudo, ligne.synthese, ...disponibilites.map(function (dispo) {
         const horaires = dispo.horairesDisponibles ? " — " + dispo.horairesDisponibles : "";
-        return (dispo.statut || "Non renseigné") + horaires;
+        return UI.element("span", { className: "disponibilite", dataset: { etat: dispo.statut || "" } }, (dispo.statut || "Non renseigné") + horaires);
       }), UI.bouton("Détails", function () {
         const dialogue = global.MPPDialog.creer("Présences de " + ligne.pseudo, { fermetureEchap: true });
         const details = disponibilites.map(function (dispo) {
@@ -995,6 +1039,7 @@
   }
 
   async function afficherSansReponse(competition) {
+    global.MPPNavigation.selectionner("presences");
     UI.chargement("Chargement des joueurs sans réponse…");
     const resultat = await appelAPI("chargerJoueursSansReponse", { idCompetition: competition.id });
     if (!estSucces(resultat)) return gererErreurAdmin(resultat, afficherSelectionCompetitionOfficier);
@@ -1010,6 +1055,7 @@
   }
 
   async function afficherAujourdHuiOfficier() {
+    global.MPPNavigation.selectionner("jour");
     UI.chargement("Chargement des présences du jour…");
     const resultat = await appelAPI("chargerAujourdHuiOfficier");
     if (!estSucces(resultat)) return gererErreurAdmin(resultat);
@@ -1069,13 +1115,14 @@
         ])
       ]));
     });
-    if (!contenu.children.length) contenu.appendChild(UI.element("p", {}, "Aucune compétition aujourd’hui."));
+    if (!resultat.competitions?.length) contenu.appendChild(UI.element("p", {}, "Aucune compétition aujourd’hui."));
     UI.afficher(UI.panneau("Présences du jour", [contenu, UI.actions([
       UI.bouton("Retour", afficherEspaceOfficier, { className: "secondary-button" })
     ])]));
   }
 
   async function afficherJournalActivite() {
+    global.MPPNavigation.selectionner("journal");
     UI.chargement("Chargement du journal…");
     const resultat = await appelAPI("chargerJournalActivite");
     if (!estSucces(resultat)) return gererErreurAdmin(resultat);
@@ -1095,6 +1142,7 @@
   }
 
   async function afficherDemandesLiaisonDiscord() {
+    global.MPPNavigation.selectionner("demandes");
     if (!estSuperAdminConnecte()) return UI.message("Accès refusé", "Action réservée au SuperAdmin.");
     UI.chargement("Chargement des demandes Discord…");
     const resultat = await appelAPI("chargerDemandesLiaisonDiscord");
@@ -1162,6 +1210,15 @@
     await UI.message("Mot de passe modifié", resultat.message || "Reconnectez-vous.");
     afficherConnexion();
   }
+
+  global.MPPNavigation.configurer({
+    accueil: afficherAccueilConnecte, competitions: afficherCompetitionsJoueur,
+    code: afficherChangerCodeAcces, discord: afficherLiaisonDiscord, officier: demanderAccesOfficier,
+    tableau: afficherEspaceOfficier, effectif: afficherGestionJoueurs, gestion: afficherGestionCompetitions,
+    presences: afficherSelectionCompetitionOfficier, jour: afficherAujourdHuiOfficier,
+    journal: afficherJournalActivite, demandes: afficherDemandesLiaisonDiscord,
+    securite: afficherChangerMotDePasseAdmin, quitter: deconnexion
+  });
 
   async function demarrer() {
     afficherVersionSite();

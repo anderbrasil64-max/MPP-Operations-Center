@@ -126,6 +126,7 @@
     }
     contenu.replaceChildren(page);
     contenu.setAttribute("aria-busy", options?.busy === true ? "true" : "false");
+    global.MPPNavigation?.actualiser(page, options?.busy === true);
     const titre = options?.focus || page.querySelector("h2, h1, [tabindex='-1']");
     if (titre instanceof HTMLElement) {
       if (!titre.hasAttribute("tabindex")) titre.tabIndex = -1;
