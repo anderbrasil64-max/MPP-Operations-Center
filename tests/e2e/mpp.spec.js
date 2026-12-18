@@ -8,11 +8,11 @@ async function installerSupabaseSimule(page, options = {}) {
   const status = options.status || "Actif";
   const discordLie = options.discordLie === true;
   const adminExpired = options.adminExpired === true;
-  await page.addInitScript(({ roleValue, statusValue, discordLieValue, adminExpiredValue }) => {
+  await page.addInitScript(({ roleValue, statusValue, discordLieValue, adminExpiredValue, closed, emptyDay, participation }) => {
     const playerToken = "a".repeat(64);
     const adminToken = "b".repeat(64);
     const competition = {
-      id: 7, nom: "Compétition test", statut: "Ouverte", roles_autorises: "Soldat,Officier,SuperAdmin",
+      id: 7, nom: "Compétition test", statut: closed ? "Fermée" : "Ouverte", roles_autorises: "Soldat,Officier,SuperAdmin",
       description: "Fixture sans donnée réelle", fermeture_auto_active: false,
       notification_presence_active: true, heure_notification_presence: "19:00:00",
       rappel_presence_active: true, heure_rappel_presence: "17:00:00"
@@ -22,7 +22,7 @@ async function installerSupabaseSimule(page, options = {}) {
       { id: 1, pseudo: "Officier Test", roles: roleValue, statut: "Actif", discordId: roleValue === "SuperAdmin" ? "100000000000000001" : null, discordUsername: "CompteTest", discordLie: true, derniereConnexion: "2026-07-14T12:00:00Z", codeAccesConfigure: true, credentialAdminConfigure: true },
       { id: 2, pseudo: "Joueur Fixture", roles: "Soldat", statut: "Actif", discordId: null, discordUsername: "", discordLie: false, derniereConnexion: null, codeAccesConfigure: true }
     ];
-    const presences = [{ id: 1, competition_id: 7, joueur_id: 1, pseudo: "Officier Test", date_competition: "2026-07-15", statut: "Présent", horaires_disponibles: "21:00" }];
+    const presences = [{ id: 1, competition_id: 7, joueur_id: 1, pseudo: "Officier Test", date_competition: "2026-07-15", statut: participation, horaires_disponibles: "21:00" }];
     window.__mppCalls = [];
     window.supabase = {
       createClient() {
@@ -76,6 +76,7 @@ async function installerSupabaseSimule(page, options = {}) {
               if (params.p_action === "dates_competition") return { data: { succes: true, dates }, error: null };
               if (["tableau_presences", "sans_reponse"].includes(params.p_action)) return { data: { succes: true, joueurs, dates, presences }, error: null };
               if (params.p_action === "aujourdhui") {
+                if (emptyDay) return { data: { succes: true, dates: [], competitions: [], joueurs: [], presences: [], rappels: [] }, error: null };
                 const date = params.p_payload.date;
                 return { data: {
                   succes: true,
@@ -112,7 +113,11 @@ async function installerSupabaseSimule(page, options = {}) {
         };
       }
     };
-  }, { roleValue: role, statusValue: status, discordLieValue: discordLie, adminExpiredValue: adminExpired });
+  }, {
+    roleValue: role, statusValue: status, discordLieValue: discordLie, adminExpiredValue: adminExpired,
+    closed: options.closed === true, emptyDay: options.emptyDay === true,
+    participation: options.participation || "Présent"
+  });
   await page.route("**/", async (route) => {
     const response = await route.fetch();
     const html = await response.text();
@@ -226,7 +231,7 @@ test("connexion, protection XSS et absence de credential persiste", async ({ pag
   const consoleErrors = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   await page.goto("/");
-  await expect(page.getByText("Alpha 0.13.0.2 - Security & Reliability")).toBeVisible();
+  await expect(page.getByText("Alpha 0.13.0.3 - Security & Reliability")).toBeVisible();
   const payload = "<img src=x onerror='globalThis.__xss=1'>";
   await page.getByLabel("Pseudo", { exact: true }).fill(payload);
   await page.getByLabel("Code d’accès", { exact: true }).fill("code-test-valide");
@@ -480,6 +485,25 @@ test("les horaires sont neutralises pour une absence et les sauvegardes vides so
   await expect(page.getByLabel("21:00", { exact: true })).not.toBeChecked();
 });
 
+for (const participation of ["Présent", "Remplaçant"]) {
+  test(`compétition fermée - horaires enregistrés en lecture seule pour ${participation}`, async ({ page }) => {
+    await installerSupabaseSimule(page, { closed: true, participation });
+    await connecterJoueur(page);
+    await page.getByRole("button", { name: "Consulter mes compétitions" }).click();
+    await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
+    await expect(page.locator("#presence-status-101")).toHaveValue(participation);
+    await expect(page.locator("#presence-status-101")).toBeDisabled();
+    const horaire = page.getByLabel("21:00", { exact: true });
+    await expect(horaire).toBeDisabled();
+    await expect(horaire).toBeChecked();
+    await expect(page.getByLabel("21:15", { exact: true })).not.toBeChecked();
+    await expect(page.getByLabel("21:15", { exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    await page.getByRole("button", { name: "Retour" }).click();
+    expect(await page.evaluate(() => window.__mppCalls.some((c) => c.action === "sauvegarder_presences"))).toBe(false);
+  });
+}
+
 test("la session joueur se restaure au refresh puis se revoque a la deconnexion", async ({ page }) => {
   await installerSupabaseSimule(page);
   await connecterJoueur(page);
@@ -607,12 +631,24 @@ test("la rotation admin repose sur la session et ne redemande pas l ancien secre
   await expect(page.getByLabel("Confirmer")).toBeVisible();
 });
 
+test("journée sans compétition - message explicite et compteurs à zéro", async ({ page }) => {
+  await installerSupabaseSimule(page, { role: "Officier", emptyDay: true });
+  await connecterJoueur(page, "Officier Test");
+  await ouvrirEspaceAdmin(page);
+  await page.getByRole("button", { name: "Présences du jour" }).click();
+  await expect(page.locator(".today-list .stat-value")).toHaveText(["0", "0", "0", "0", "0"]);
+  await expect(page.getByText("Aucune compétition aujourd’hui.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page.getByRole("heading", { name: "Tableau de bord officier" })).toBeVisible();
+});
+
 test("les vues officier aujourd hui tableau et sans reponse restent navigables", async ({ page }) => {
   await installerSupabaseSimule(page, { role: "Officier" });
   await connecterJoueur(page, "Officier Test");
   await ouvrirEspaceAdmin(page);
   await page.getByRole("button", { name: "Présences du jour" }).click();
   await expect(page.getByText(/Activé à 17:00 — Rappel envoyé/)).toBeVisible();
+  await expect(page.getByText("Aucune compétition aujourd’hui.", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Consulter les présences" }).press("Enter");
   await expect(page.getByText("Tableau complet des présences")).toBeVisible();
   await page.getByRole("button", { name: "Présences du jour" }).click();

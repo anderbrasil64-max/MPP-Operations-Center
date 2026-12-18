@@ -1,7 +1,7 @@
 /* ==========================================================
    MPP OPERATIONS CENTER
    Orchestrateur frontend
-   Version Alpha 0.13.0.2 - Security & Reliability
+   Version Alpha 0.13.0.3 - Security & Reliability
    ========================================================== */
 
 (function initialiserMPP(global) {
@@ -333,10 +333,12 @@
       const initiale = Presences.valeurControle({ date, statut: statut.controle, cases });
       const controle = { date, statut: statut.controle, cases, initiale };
       function synchroniserHoraires() {
-        const autorises = Presences.autoriseHoraires(statut.controle.value) && resultat.peutRemplir !== false;
+        const statutCompatible = Presences.autoriseHoraires(statut.controle.value);
+        const autorises = statutCompatible && resultat.peutRemplir !== false;
         cases.forEach(function (item) {
           item.controle.disabled = !autorises;
-          if (!autorises) item.controle.checked = false;
+          // La fermeture bloque la saisie sans masquer les créneaux enregistrés.
+          if (!statutCompatible) item.controle.checked = false;
         });
         zoneHoraires.classList.toggle("schedule-options-disabled", !autorises);
       }
@@ -1069,7 +1071,7 @@
         ])
       ]));
     });
-    if (!contenu.children.length) contenu.appendChild(UI.element("p", {}, "Aucune compétition aujourd’hui."));
+    if (!resultat.competitions?.length) contenu.appendChild(UI.element("p", {}, "Aucune compétition aujourd’hui."));
     UI.afficher(UI.panneau("Présences du jour", [contenu, UI.actions([
       UI.bouton("Retour", afficherEspaceOfficier, { className: "secondary-button" })
     ])]));

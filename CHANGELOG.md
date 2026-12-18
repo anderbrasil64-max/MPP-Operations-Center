@@ -1,5 +1,12 @@
 # Changelog
 
+## Alpha 0.13.0.3 - Lecture des présences (proposition)
+
+- Conserve les créneaux enregistrés des présents et des remplaçants quand la
+  compétition est fermée. Les champs restent en lecture seule.
+- Indique clairement les journées sans compétition dans la vue officier.
+- Ajoute trois scénarios de régression sur ordinateur, tablette et mobile.
+
 ## Alpha 0.13.0.2 - Icônes d’actions (prévisualisation locale)
 
 - Ajoute un registre SVG local et sûr pour les boutons, sans dépendance externe ni
