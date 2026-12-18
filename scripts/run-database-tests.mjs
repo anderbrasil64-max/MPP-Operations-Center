@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { generateCutoverSeed } from "./generate-cutover-seed.mjs";
 import { verifierMaintenance } from "./lib/maintenance-tests.mjs";
+import { verifierComptes } from "./lib/account-tests.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const managedRoles = Object.freeze(["anon", "authenticated", "service_role"]);
@@ -749,6 +750,15 @@ export async function runDatabaseTests() {
         if (phase === "cutover-06") break;
       }
       await verifierMaintenance(databaseName, sqlFile, runPsql);
+    });
+
+    // Le prototype de comptes est séparé du site et de toutes les migrations.
+    await withEphemeralDatabase(target, "comptes", async (databaseName) => {
+      for (const phase of databaseExecutionOrder) {
+        await executeDatabasePhase(phase, databaseName, testPlan);
+        if (phase === "cutover-06") break;
+      }
+      await verifierComptes(databaseName, sqlFile, runPsql);
     });
 
     await withEphemeralDatabase(target, "full-forward", async (databaseName) => {
