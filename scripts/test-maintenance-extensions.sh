@@ -2,7 +2,7 @@
 # Recette sur une grappe neuve. Aucun paramètre de connexion fourni par le runner.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-image='supabase/postgres:17.6.1.178@sha256:c282d393ae56fd165b7ada2ddbac55e582a601b86f3840aa2bbc112e43d3a570'
+image='supabase/postgres:17.6.1.142@sha256:4fa6f6d0878874033ebb9fae8c8cab2d8d40d4bca23dbd8f1a7f163909d5bbe1'
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cases=supabase/tests/maintenance
