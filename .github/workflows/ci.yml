@@ -106,3 +106,17 @@ jobs:
         run: npx --no-install playwright install --with-deps chromium
       - name: Run browser and accessibility tests
         run: npm run test:e2e
+
+  maintenance-extensions:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/test-verrou-maintenance-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Verify the maintenance lock with pg_cron and pg_net
+        run: bash scripts/test-maintenance-extensions.sh
