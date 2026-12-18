@@ -120,7 +120,7 @@ begin
   end;
   begin
     perform public.reserver_envoi_discord_site('test_reservation',compet,current_date+1,'17:00'::time,
-          fragments,app_private.discord_snapshot_hash(fragments),2,180);
+          fragments,app_private.discord_snapshot_hash(fragments),jsonb_array_length(fragments),180);
     raise exception 'Réservation non bloquée';
   exception when sqlstate 'PT503' then null;
   end;
@@ -184,6 +184,13 @@ begin
   if resultat->>'succes' is distinct from 'true' or
      not exists(select from public.presences where competition_id=compet and statut='Absent')
   then raise exception 'Écriture témoin impossible après réouverture'; end if;
+  -- Le même lot doit être recevable une fois le verrou levé. Le rollback
+  -- efface cette réservation fictive, aucun service externe n'est lancé.
+  resultat:=public.reserver_envoi_discord_site('test_reservation',compet,current_date+1,'17:00'::time,
+            fragments,app_private.discord_snapshot_hash(fragments),jsonb_array_length(fragments),180);
+  if resultat->>'etat' is distinct from 'claimed' then
+    raise exception 'Réservation témoin impossible après réouverture';
+  end if;
 end;
 $test$;
 rollback;
