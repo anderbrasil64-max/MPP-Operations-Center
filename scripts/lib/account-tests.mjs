@@ -10,9 +10,10 @@ export const fichiersComptes = Object.freeze([
 ]);
 
 const scenarios = Object.freeze([
-  { nom: "compte", annuler: false },
-  { nom: "discord", annuler: false },
-  { nom: "reprise", annuler: true }
+  { nom: "compte", annuler: false, attendu: "deja_traitee" },
+  { nom: "discord", annuler: false, attendu: "deja_traitee" },
+  { nom: "reprise", annuler: true, attendu: "validee" },
+  { nom: "revocation", annuler: false, attendu: "revoquee" }
 ]);
 
 // Le runner central vérifie aussi l'environnement avant de créer la base.
@@ -48,7 +49,9 @@ async function testerCourse(database, query, scenario) {
       if (premier.exitCode !== null) throw new Error("Premier décideur interrompu.");
       await delay(20);
     }
-    const pid = Number(/^validee\|([0-9]+)$/.exec(sortie.trim())?.[1]);
+    const resultat = /^(validee|verrouillee)\|([0-9]+)$/.exec(sortie.trim());
+    assert.equal(resultat?.[1], scenario.nom === "revocation" ? "verrouillee" : "validee");
+    const pid = Number(resultat[2]);
     assert.ok(Number.isSafeInteger(pid) && pid > 0, "Décision initiale non confirmée");
 
     concurrent = query(
@@ -71,7 +74,7 @@ async function testerCourse(database, query, scenario) {
     libere = true;
     const [exit] = await fin;
     assert.equal(exit, 0);
-    assert.equal(await concurrent, scenario.annuler ? "validee" : "deja_traitee");
+    assert.equal(await concurrent, scenario.attendu);
     console.info("[database] MPP-COMPTES PASS deux connexions, " + scenario.nom);
   } finally {
     if (!libere && !premier.stdin.destroyed) premier.stdin.end("rollback;\n\\q\n");
@@ -88,7 +91,12 @@ export async function verifierComptes(database, sqlFile, runPsql) {
 
   // Vérifier aussi l'auteur final et les effets, pas uniquement les réponses.
   const final = await query([
-    "select (select count(*)=3 from mpp_essai.demandes)",
+    "select (select count(*)=4 from mpp_essai.demandes)",
+    "and (select not active from mpp_essai.administration)",
+    "and (select count(*)=1 from mpp_essai.demandes d",
+    "  join mpp_essai.profils p on p.id=d.profil join mpp_essai.jeux j on j.profil=p.id",
+    "  where j.grade_wot=7 and d.etat='attente' and p.etat='attente' and p.grade=11",
+    "    and d.traitee_a is null and not d.par_admin and d.par_joueur is null)",
     "and (select count(*)=3 from mpp_essai.demandes d",
     "  join mpp_essai.profils v on v.id=d.par_joueur",
     "  join mpp_essai.effectif e on e.id=d.profil",

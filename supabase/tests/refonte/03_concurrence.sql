@@ -12,6 +12,7 @@ begin
      or exists (select from mpp_essai.profils)
      or exists (select from mpp_essai.jeux)
      or exists (select from mpp_essai.demandes)
+     or exists (select from mpp_essai.decisions_grade)
      or exists (select from mpp_essai.sessions)
      or exists (select from mpp_essai.liaisons)
      or exists (select from mpp_essai.preuves)
@@ -48,6 +49,9 @@ begin
   insert into mpp_essai.preuves(nature,grade_wot,sujet)
     values ('compte',8,gen_random_uuid()) returning id into preuve;
   perform mpp_essai.inscrire(preuve);
+  insert into mpp_essai.preuves(nature,grade_wot,sujet)
+    values ('compte',7,gen_random_uuid()) returning id into preuve;
+  perform mpp_essai.inscrire(preuve);
 end;
 $preparer$;
 
@@ -62,15 +66,31 @@ declare
 begin
   select d.id into strict cible
     from mpp_essai.demandes d join mpp_essai.jeux j on j.profil=d.profil and j.principal
-    where j.grade_wot=case p_cas when 'compte' then 8 when 'discord' then 9 when 'reprise' then 10 end;
-  insert into mpp_essai.sessions(empreinte,profil,revision,expire_a)
-    select sha256(session_test),id,revision,clock_timestamp()+interval '5 minutes'
-    from mpp_essai.profils where grade=case when p_premier then 3 else 2 end;
+    where j.grade_wot=case p_cas when 'compte' then 8 when 'discord' then 9
+                                when 'reprise' then 10 when 'revocation' then 7 end;
+  if p_cas='revocation' then
+    if p_premier then
+      perform from mpp_essai.demandes where id=cible for update;
+      update mpp_essai.administration set active=false;
+      return 'verrouillee';
+    end if;
+    -- La transaction précédente n'a pas encore validé sa révocation. La
+    -- session est émise sur la version visible puis attend sur la demande.
+    insert into mpp_essai.sessions(empreinte,technique,revision,expire_a)
+      select sha256(session_test),true,revision,clock_timestamp()+interval '5 minutes'
+      from mpp_essai.administration where active;
+    if not found then raise exception 'Session de départ manquante'; end if;
+  else
+    insert into mpp_essai.sessions(empreinte,profil,revision,expire_a)
+      select sha256(session_test),id,revision,clock_timestamp()+interval '5 minutes'
+      from mpp_essai.profils where grade=case when p_premier then 3 else 2 end;
+  end if;
   begin
     perform mpp_essai.decider(session_test,cible,true);
     return 'validee';
-  exception when sqlstate 'P7103' then
-    return 'deja_traitee';
+  exception
+    when sqlstate 'P7103' then return 'deja_traitee';
+    when sqlstate 'P7101' then return 'revoquee';
   end;
 end;
 $corps$;

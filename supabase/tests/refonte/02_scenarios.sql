@@ -68,6 +68,124 @@ exception
 end;
 $corps$;
 
+-- Les changements après inscription sont distincts de la première décision.
+savepoint avant_grades;
+create function pg_temp.essayer_grade(
+  s bytea,cible uuid,version_lue bigint,wot integer,nature text,rang integer,
+  motif text default 'Contrôle fictif',fin timestamptz default null,strateur boolean default false
+) returns text language plpgsql security invoker set search_path = ''
+as $corps$
+begin
+  perform mpp_essai.statuer_grade(s,cible,version_lue,wot,nature,rang,motif,fin,strateur);
+  raise exception 'Rejouer' using errcode='P7199';
+exception
+  when sqlstate 'P7199' then return 'ok';
+  when insufficient_privilege or invalid_parameter_value or sqlstate 'P7101'
+    or sqlstate 'P7103' then return sqlstate;
+end;
+$corps$;
+
+do $grades$
+declare
+  direction bytea:=pg_temp.ouvrir(null);
+  officier bytea;
+  avant bytea;
+  apres bytea;
+  profil_cible uuid;
+  demande uuid;
+  version_lue bigint;
+  echeance timestamptz:=clock_timestamp()+interval '1 hour';
+begin
+  demande:=mpp_essai.inscrire(pg_temp.attester('compte',3));
+  perform mpp_essai.decider(direction,demande,true);
+  officier:=pg_temp.ouvrir((select profil from mpp_essai.demandes where id=demande));
+  demande:=mpp_essai.inscrire(pg_temp.attester('compte',9));
+  select profil into strict profil_cible from mpp_essai.demandes where id=demande;
+  perform pg_temp.verifier(pg_temp.essayer_grade(direction,profil_cible,1,9,'permanente',2)='P7103',
+    'aucune dérogation avant activation');
+  perform mpp_essai.decider(officier,demande,true);
+  avant:=pg_temp.ouvrir(profil_cible);
+  update mpp_essai.jeux set grade_wot=4 where profil=profil_cible and principal;
+  select revision into strict version_lue from mpp_essai.promotions
+    where id=profil_cible and grade_actuel=9 and proposition=4;
+  perform pg_temp.verifier(not exists (select from mpp_essai.decisions_grade)
+    and mpp_essai.droits(avant) @> '{"competitions":false}', 'promotion sans effet avant accord');
+  perform pg_temp.verifier(pg_temp.essayer_grade(avant,profil_cible,version_lue,4,'promotion',4)='42501',
+    'pas de promotion personnelle');
+  perform pg_temp.verifier(pg_temp.essayer_grade(officier,profil_cible,version_lue,9,'promotion',9)='P7103',
+    'rang affiché devenu caduc');
+  perform pg_temp.verifier(pg_temp.essayer_grade(officier,profil_cible,version_lue,4,'promotion',2)='22023',
+    'aucune promotion au-delà du rang réel');
+  perform mpp_essai.statuer_grade(officier,profil_cible,version_lue,4,'promotion',4,
+                                 'Rang vérifié',null,true);
+  perform pg_temp.verifier(pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'promotion',4)='P7103',
+    'révision déjà traitée');
+  begin
+    perform mpp_essai.droits(avant);
+    raise exception 'Session conservée lors de la promotion';
+  exception when sqlstate 'P7101' then null;
+  end;
+  version_lue:=version_lue+1;
+  apres:=pg_temp.ouvrir(profil_cible);
+  perform pg_temp.verifier(mpp_essai.droits(apres) @> '{"strateur":true,"valider":false}'
+    and not exists(select from mpp_essai.promotions)
+    and (select not par_admin and par_joueur is not null from mpp_essai.decisions_grade),
+    'promotion confirmée et attribuée au décideur');
+
+  perform pg_temp.verifier(pg_temp.essayer_grade(officier,profil_cible,version_lue,4,'permanente',2)='42501',
+    'seule la direction peut déroger');
+  perform pg_temp.verifier(pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'permanente',2,E'\t\n')='22023',
+    'motif composé de blancs');
+  perform pg_temp.verifier(pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'temporaire',2)='22023'
+    and pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'temporaire',2,'Essai',now())='22023'
+    and pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'temporaire',2,'Essai','infinity')='22023'
+    and pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'permanente',2,'Essai',echeance)='22023',
+    'échéance obligatoire, future et finie uniquement en temporaire');
+  perform mpp_essai.statuer_grade(direction,profil_cible,version_lue,4,'temporaire',2,'Remplacement',echeance);
+  version_lue:=version_lue+1;
+  apres:=pg_temp.ouvrir(profil_cible);
+  perform pg_temp.verifier(mpp_essai.droits(apres) @> '{"strateur":false,"valider":true}'
+    and (select grade=4 from mpp_essai.profils where id=profil_cible),
+    'dérogation sans écrasement du grade normal');
+  demande:=mpp_essai.demander(apres,pg_temp.attester('discord',null,profil_cible));
+  perform pg_temp.verifier(pg_temp.essayer(officier,demande)='42501',
+    'grade dérogatoire pris en compte pour protéger la cible');
+  perform pg_temp.verifier(pg_temp.essayer_grade(direction,profil_cible,version_lue,4,'permanente',1)='22023',
+    'dérogations non cumulables');
+  -- Décaler seulement les dates de la preuve fictive, sans modifier l'horloge.
+  update mpp_essai.decisions_grade set decidee_a=now()-interval '2 hours',fin=now()-interval '1 hour'
+    where profil=profil_cible and revision=version_lue;
+  perform pg_temp.verifier(mpp_essai.droits(apres) @> '{"strateur":true,"valider":false}'
+    and pg_temp.essayer(officier,demande)='ok', 'expiration sur session ouverte et retour au grade validé');
+  perform mpp_essai.statuer_grade(direction,profil_cible,version_lue,4,'permanente',2,'Délégation');
+  version_lue:=version_lue+1;
+  apres:=pg_temp.ouvrir(profil_cible);
+  perform pg_temp.verifier(pg_temp.essayer_grade(officier,profil_cible,version_lue,4,'retrait',null)='42501',
+    'retrait réservé à la direction');
+  perform mpp_essai.statuer_grade(direction,profil_cible,version_lue,4,'retrait',null,'Fin de délégation');
+  version_lue:=version_lue+1;
+  begin
+    perform mpp_essai.droits(apres);
+    raise exception 'Session conservée lors du retrait';
+  exception when sqlstate 'P7101' then null;
+  end;
+  perform pg_temp.verifier((select grade=4 and strateur from mpp_essai.effectif where id=profil_cible)
+    and (select count(*)=4 from mpp_essai.decisions_grade where profil=profil_cible),
+    'historique et retour au grade normal');
+  perform mpp_essai.statuer_grade(direction,profil_cible,version_lue,4,'permanente',2,'Remplacement');
+  update mpp_essai.jeux set grade_wot=3 where profil=profil_cible and principal;
+  select revision into strict version_lue from mpp_essai.promotions where id=profil_cible;
+  perform pg_temp.verifier(pg_temp.essayer_grade(officier,profil_cible,version_lue,3,'promotion',3)='42501',
+    'interdiction de promouvoir au même niveau');
+  update mpp_essai.jeux set grade_wot=4 where profil=profil_cible and principal;
+  perform pg_temp.verifier((select grade=4 and strateur from mpp_essai.effectif where id=profil_cible),
+    'nouvelle vérification du grade sans reprise automatique de la dérogation');
+end;
+$grades$;
+rollback to savepoint avant_grades;
+release savepoint avant_grades;
+\echo MPP-COMPTES PASS promotions, derogations, motifs, retrait et expiration sur session ouverte.
+
 do $contrats$
 declare
   admin_test bytea:=pg_temp.ouvrir(null);
@@ -167,6 +285,11 @@ begin
   begin
     perform mpp_essai.decider(connexions[3],demande,false,null,false,'  ');
     raise exception 'Refus sans motif';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform mpp_essai.decider(connexions[3],demande,false,null,false,E'\t\n');
+    raise exception 'Refus avec espaces seuls';
   exception when invalid_parameter_value then null;
   end;
   perform mpp_essai.decider(connexions[3],demande,false,null,false,'Identité à vérifier');
@@ -276,6 +399,10 @@ begin
     'aucune résurrection de session après réactivation');
   update mpp_essai.administration set active=false;
   perform pg_temp.verifier(pg_temp.essayer(admin_test,demande)='P7101','administration révoquée');
+  update mpp_essai.administration set active=true;
+  perform pg_temp.verifier(pg_temp.essayer(admin_test,demande)='P7101'
+    and pg_temp.essayer(pg_temp.ouvrir(null),demande)='ok',
+    'nouvelle session obligatoire après réactivation technique');
   perform pg_temp.verifier((select etat='attente' from mpp_essai.demandes where id=demande),
     'aucune décision sur autorisation révoquée');
 end;

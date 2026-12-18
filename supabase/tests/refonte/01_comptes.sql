@@ -42,6 +42,18 @@ create table mpp_essai.administration (
 );
 insert into mpp_essai.administration default values;
 
+create function mpp_essai.invalider_administration() returns trigger
+language plpgsql security invoker set search_path = ''
+as $fonction$
+begin
+  new.revision:=old.revision+1;
+  return new;
+end;
+$fonction$;
+create trigger fin_sessions_techniques before update of active on mpp_essai.administration
+  for each row when (new.active<>old.active)
+  execute function mpp_essai.invalider_administration();
+
 create table mpp_essai.profils (
   id uuid primary key default gen_random_uuid(),
   etat text not null default 'attente' check (etat in ('attente','actif','refuse','suspendu')),
@@ -73,19 +85,48 @@ create table mpp_essai.jeux (
 );
 create unique index un_principal on mpp_essai.jeux(profil) where principal;
 
+-- Chaque décision porte sur une révision précise du profil. Le grade normal
+-- est conservé pendant une dérogation et redevient applicable dès son terme.
+create table mpp_essai.decisions_grade (
+  profil uuid not null references mpp_essai.profils,
+  revision bigint not null check (revision>0),
+  primary key (profil,revision),
+  nature text not null check (nature in ('promotion','temporaire','permanente','retrait')),
+  grade_wot smallint not null references mpp_essai.grades,
+  grade smallint not null references mpp_essai.grades,
+  strateur boolean not null check (not strateur or grade=4),
+  par_admin boolean not null,
+  par_joueur uuid references mpp_essai.profils,
+  motif text not null check (motif ~ '[^[:space:]]' and char_length(motif)<=300),
+  decidee_a timestamptz not null default clock_timestamp(),
+  fin timestamptz,
+  check (par_joueur is distinct from profil),
+  check (par_admin=(par_joueur is null)),
+  check (nature='promotion' or par_admin),
+  check (case when nature='promotion' then grade=grade_wot
+              when nature='retrait' then grade>=grade_wot else grade<grade_wot end),
+  check ((nature='temporaire')=(fin is not null)),
+  check (fin is null or (isfinite(fin) and fin>decidee_a))
+);
+
 -- Une baisse du rang principal fait aussi baisser le plafond déjà validé.
 -- Son retour ultérieur au grade précédent ne rétablit pas les anciens droits.
+-- Toute variation du principal exige aussi de réexaminer une dérogation.
 create function mpp_essai.retrograder() returns trigger
 language plpgsql security invoker set search_path = ''
 as $fonction$
 begin
-  update mpp_essai.profils set grade=new.grade_wot, strateur=false, revision=revision+1
-    where id=new.profil and grade<new.grade_wot;
+  update mpp_essai.profils p
+    set grade=greatest(p.grade,new.grade_wot),
+        strateur=p.strateur and p.grade>=new.grade_wot, revision=p.revision+1
+    where p.id=new.profil and (p.grade<new.grade_wot or exists (
+      select from mpp_essai.decisions_grade d where d.profil=p.id and d.revision=p.revision
+        and d.nature in ('temporaire','permanente')));
   return new;
 end;
 $fonction$;
 create trigger reduction_grade after update of grade_wot on mpp_essai.jeux
-  for each row when (new.principal and new.grade_wot>old.grade_wot)
+  for each row when (new.principal and new.grade_wot<>old.grade_wot)
   execute function mpp_essai.retrograder();
 
 create table mpp_essai.liaisons (
@@ -102,7 +143,7 @@ create table mpp_essai.demandes (
   traitee_a timestamptz,
   par_admin boolean not null default false,
   par_joueur uuid references mpp_essai.profils,
-  motif text check (char_length(btrim(motif)) between 1 and 300),
+  motif text check (motif ~ '[^[:space:]]' and char_length(btrim(motif)) between 1 and 300),
   check (par_joueur is distinct from profil),
   check (etat<>'refusee' or motif is not null),
   check ((etat='attente')=(traitee_a is null)),
@@ -125,13 +166,22 @@ create table mpp_essai.sessions (
 -- Une seule ligne par joueur validé, uniquement grâce au principal.
 -- Une baisse du grade WoT réduit les droits. Une promotion ne les élargit pas.
 create view mpp_essai.effectif with (security_invoker=true) as
-select p.id, greatest(p.grade,j.grade_wot) as grade,
-       p.strateur and greatest(p.grade,j.grade_wot)=4 as strateur,
+select p.id, coalesce(d.grade,greatest(p.grade,j.grade_wot)) as grade,
+       coalesce(d.strateur,p.strateur and greatest(p.grade,j.grade_wot)=4) as strateur,
        l.profil is not null as discord_lie
 from mpp_essai.profils p
 join mpp_essai.jeux j on j.profil=p.id and j.principal
+left join mpp_essai.decisions_grade d on d.profil=p.id and d.revision=p.revision
+  and d.grade_wot=j.grade_wot and d.nature in ('temporaire','permanente')
+  and (d.fin is null or d.fin>clock_timestamp())
 left join mpp_essai.liaisons l on l.profil=p.id
 where p.etat='actif';
+
+create view mpp_essai.promotions with (security_invoker=true) as
+select e.id,p.revision,e.grade as grade_actuel,j.grade_wot as proposition
+from mpp_essai.effectif e join mpp_essai.profils p on p.id=e.id
+join mpp_essai.jeux j on j.profil=e.id and j.principal
+where j.grade_wot<e.grade;
 
 create view mpp_essai.eligibles with (security_invoker=true) as
 select id,grade,strateur from mpp_essai.effectif where grade<11;
@@ -163,11 +213,11 @@ begin
     if not found then raise exception 'Session invalide' using errcode='P7101'; end if;
     a.technique:=true;
   else
-    select false,p.id,greatest(p.grade,j.grade_wot) into a
-    from mpp_essai.profils p join mpp_essai.jeux j on j.profil=p.id and j.principal
+    perform from mpp_essai.profils p join mpp_essai.jeux j on j.profil=p.id and j.principal
     where p.id=s.profil and p.etat='actif' and p.revision=s.revision
     for share of p,j;
     if not found then raise exception 'Session invalide' using errcode='P7101'; end if;
+    select false,e.id,e.grade into strict a from mpp_essai.effectif e where e.id=s.profil;
   end if;
   if s.expire_a<=clock_timestamp() then
     raise exception 'Session expirée' using errcode='P7101';
@@ -190,7 +240,7 @@ begin
     'demander_discord',not a.technique,
     'secondaire',not a.technique and a.grade<11,
     'strateur',not a.technique and a.grade=4 and
-      exists(select from mpp_essai.profils where id=a.profil and strateur)
+      exists(select from mpp_essai.effectif where id=a.profil and strateur)
   );
 end;
 $fonction$;
@@ -279,7 +329,8 @@ declare
 begin
   if p_accepter is null or p_strateur is null
      or (not p_accepter and nullif(btrim(p_motif),'') is null)
-     or (p_motif is not null and char_length(btrim(p_motif)) not between 1 and 300)
+     or (p_motif is not null and (p_motif !~ '[^[:space:]]'
+         or char_length(btrim(p_motif)) not between 1 and 300))
      or octet_length(p_motif)>1200 then
     raise exception 'Décision ou motif invalide' using errcode='22023';
   end if;
@@ -301,7 +352,8 @@ begin
 
   -- Protéger le plus élevé des grades actuel, vérifié et demandé. Le rang
   -- provisoire Réserviste ne donne aucun droit de validation supplémentaire.
-  rang_cible:=least(p.grade,j.grade_wot,preuve_cible.grade_wot);
+  rang_cible:=least(p.grade,j.grade_wot,preuve_cible.grade_wot,
+                    (select grade from mpp_essai.effectif where id=p.id));
   if not a.technique and (a.profil=p.id or a.grade>3 or a.grade>=rang_cible) then
     raise exception 'Décision interdite' using errcode='42501';
   end if;
@@ -329,7 +381,7 @@ begin
   elsif p_accepter and d.nature='discord' then
     insert into mpp_essai.liaisons(profil,sujet) values (p.id,preuve_cible.sujet);
   elsif p_accepter and d.nature='secondaire' then
-    if greatest(p.grade,j.grade_wot)=11 then
+    if not exists (select from mpp_essai.effectif where id=p.id and grade<11) then
       raise exception 'Réserviste' using errcode='42501';
     end if;
     insert into mpp_essai.jeux(sujet,profil,principal,grade_wot)
@@ -342,6 +394,78 @@ begin
     where id=d.id;
 exception when unique_violation then
   raise exception 'Association indisponible' using errcode='P7104';
+end;
+$fonction$;
+
+-- Une promotion doit confirmer le rang exact observé sur le principal.
+-- Déroger au-delà de ce rang exige une action distincte de l'administration.
+create function mpp_essai.statuer_grade(
+  p_session bytea, p_profil uuid, p_revision bigint, p_wot_lu integer,
+  p_nature text, p_grade integer, p_motif text,
+  p_fin timestamptz default null, p_strateur boolean default false
+) returns void
+language plpgsql volatile security invoker set search_path = ''
+as $fonction$
+declare
+  a mpp_essai.acteur;
+  cible mpp_essai.profils%rowtype;
+  wot smallint;
+  actuel smallint;
+  accorde smallint;
+  fonction_strateur boolean;
+  instant timestamptz;
+begin
+  if octet_length(p_session) is distinct from 32 then
+    raise exception 'Session invalide' using errcode='P7101';
+  end if;
+  if p_nature is null or p_nature not in ('promotion','temporaire','permanente','retrait')
+     or p_motif is null or p_motif !~ '[^[:space:]]' or char_length(p_motif)>300
+     or p_strateur is null or (p_strateur and p_grade is distinct from 4)
+     or (p_nature='temporaire')<>(p_fin is not null)
+     or (p_nature='retrait')<>(p_grade is null) or p_grade not between 1 and 11 then
+    raise exception 'Décision de grade invalide' using errcode='22023';
+  end if;
+  perform from mpp_essai.profils
+    where id=p_profil or id=(select profil from mpp_essai.sessions where empreinte=sha256(p_session))
+    order by id for update;
+  select * into cible from mpp_essai.profils where id=p_profil and etat='actif';
+  if not found or cible.revision is distinct from p_revision then
+    raise exception 'Profil à réexaminer' using errcode='P7103';
+  end if;
+  select grade_wot into wot from mpp_essai.jeux where profil=p_profil and principal for share;
+  if not found or wot is distinct from p_wot_lu then
+    raise exception 'Grade à réexaminer' using errcode='P7103';
+  end if;
+  select grade into strict actuel from mpp_essai.effectif where id=p_profil;
+  a:=mpp_essai.identifier(p_session);
+  if not a.technique and (p_nature<>'promotion' or a.profil=p_profil
+     or a.grade>3 or a.grade>=least(wot,actuel)) then
+    raise exception 'Décision interdite' using errcode='42501';
+  end if;
+  instant:=clock_timestamp();
+  if p_fin is not null and (not isfinite(p_fin) or p_fin<=instant) then
+    raise exception 'Échéance invalide' using errcode='22023';
+  end if;
+  if p_nature='retrait' then
+    if actuel>=wot then raise exception 'Aucune dérogation active' using errcode='P7103'; end if;
+    accorde:=greatest(cible.grade,wot);
+    fonction_strateur:=cible.strateur and accorde=4;
+  else
+    if actuel<wot or (p_nature='promotion' and (p_grade<>wot or p_grade>=actuel))
+       or (p_nature<>'promotion' and p_grade>=wot) then
+      raise exception 'Grade non autorisé' using errcode='22023';
+    end if;
+    accorde:=p_grade;
+    fonction_strateur:=p_strateur;
+  end if;
+  update mpp_essai.profils
+    set grade=case when p_nature='promotion' then accorde else grade end,
+        strateur=case when p_nature='promotion' then fonction_strateur else strateur end,
+        revision=revision+1 where id=p_profil;
+  insert into mpp_essai.decisions_grade(profil,revision,nature,grade_wot,grade,strateur,
+                                         par_admin,par_joueur,motif,decidee_a,fin)
+    values(p_profil,cible.revision+1,p_nature,wot,accorde,fonction_strateur,
+           a.technique,a.profil,btrim(p_motif),instant,p_fin);
 end;
 $fonction$;
 
