@@ -6,6 +6,7 @@ unset PGPORT PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSWORD PGHOSTADDR PGURI DATAB
 [[ -f /.dockerenv && ! -e "$PGDATA" && -x /essai/recepteur && $(id -u) != 0 ]]
 [[ "$(ls /sys/class/net)" = lo ]]
 cd /tmp
+[[ "$1" == off || "$1" == on ]]
 umask 077
 /essai/recepteur &
 listener=$!
@@ -24,7 +25,7 @@ max_connections = 25
 max_worker_processes = 18
 shared_preload_libraries = 'pg_cron,pg_net'
 cron.database_name = 'postgres'
-cron.use_background_workers = on
+cron.host = '/tmp'
 cron.log_run = on
 cron.log_statement = off
 pg_net.database_name = 'postgres'
@@ -33,6 +34,7 @@ log_statement = 'none'
 log_min_error_statement = 'panic'
 log_min_messages = 'warning'
 CONFIG
+echo "cron.use_background_workers = $1" >>"$PGDATA/postgresql.conf"
 pg_ctl -D "$PGDATA" -l /tmp/serveur.log -w -t 45 start >/dev/null || {
   grep -E 'FATAL|PANIC' /tmp/serveur.log | head -5 >&2 || true
   exit 1
@@ -181,21 +183,61 @@ wait_sql "$idle and ($ticks)=($responses)" arret_second_cycle
 ps <<'SQL' >/dev/null
 select cron.alter_job(4,active=>true,command=>$$select pg_sleep(8); insert into public.journal_activite(utilisateur,action) values('Fixture','tardif')$$);
 SQL
-wait_sql "exists (select from cron.job_run_details where jobid=4 and status='running' and end_time is null)" lancement_long
-runid=$(query "select max(runid) from cron.job_run_details where jobid=4 and end_time is null")
-[[ "$runid" =~ ^[0-9]+$ ]]
-query "select mpp_maintenance.piloter('fermer')" >/dev/null
-assert_sql "exists (select from cron.job_run_details where runid=$runid and end_time is null) and not exists(select from net.http_request_queue)" execution_en_cours
-ps <<'SQL'
+# Deuxième session déjà ouverte avant la pause, indépendante de l'annulation Cron.
+PGAPPNAME=essai-retarde ps <<'SQL' >/dev/null &
+select pg_sleep(6);
 do $$begin
  begin
-   perform mpp_maintenance.autoriser_intervention(true);
-   raise exception 'Exécution en cours ignorée';
- exception when sqlstate 'P6207' then null;
+   insert into public.journal_activite(utilisateur,action) values('Fixture','tardif');
+   raise exception 'Écriture différée autorisée';
+ exception when sqlstate 'PT503' then
+   if sqlerrm<>'MAINTENANCE' then raise; end if;
  end;
 end$$;
 SQL
-wait_sql "exists (select from cron.job_run_details where runid=$runid and status='failed' and end_time is not null and return_message like '%MAINTENANCE%')" rejet_tardif
+later=$!
+wait_sql "exists (select from cron.job_run_details where jobid=4 and status='running' and end_time is null) and exists(select from pg_stat_activity where application_name='essai-retarde' and wait_event='PgSleep')" lancement_long
+runid=$(query "select max(runid) from cron.job_run_details where jobid=4 and end_time is null")
+[[ "$runid" =~ ^[0-9]+$ ]]
+query "select mpp_maintenance.piloter('fermer')" >/dev/null
+assert_sql "not exists(select from cron.job where active) and not exists(select from net.http_request_queue)" pause_tardive
+# L'ordonnanceur peut annuler avant l'essai d'écriture. Examiner à la fois
+# son historique et l'état de la connexion qui exécutait la commande.
+ps <<'SQL'
+begin isolation level repeatable read;
+do $$begin
+ if exists(select from cron.job_run_details where end_time is null) then
+   begin
+     perform mpp_maintenance.autoriser_intervention(true);
+     raise exception 'Intervention acceptée pendant une tâche';
+   exception when sqlstate 'P6207' then null;
+   end;
+ end if;
+end$$;
+rollback;
+SQL
+wait_sql "exists(select from cron.job_run_details where runid=$runid and end_time is not null)" fin_tache
+why=$(query "select case when status='failed' and return_message='job canceled' then 'annulation' when status='failed' and return_message like '%MAINTENANCE%' then 'verrou' else 'inattendu' end from cron.job_run_details where runid=$runid")
+echo "MPP-65 statut de la tâche arrêtée = $why"
+[[ "$why" == annulation || "$why" == verrou ]]
+busy="exists(select from cron.job_run_details r join pg_stat_activity a on a.pid=r.job_pid where r.runid=$runid and a.backend_start<=r.end_time and a.state='active')"
+residual=$(query "select $busy")
+echo "MPP-65 connexion toujours active après clôture dans le journal = $residual"
+if [[ "$residual" == t ]]; then
+  ps <<'SQL'
+begin;
+do $$begin
+ begin
+   perform mpp_maintenance.autoriser_intervention(true);
+   raise exception 'Intervention admise avec une connexion Cron résiduelle';
+ exception when sqlstate 'P6207' then null;
+ end;
+end$$;
+rollback;
+SQL
+fi
+wait "$later"
+wait_sql "not $busy" arret_backend
 assert_sql "not exists (select from public.journal_activite where action='tardif')" blocage_cron
 query "begin;select mpp_maintenance.piloter('ouvrir');select cron.alter_job(4,active=>false);commit" >/dev/null
 ps -f /essai/retirer_garde.sql >/dev/null

@@ -22,8 +22,11 @@ test -s "$tmp/seed.sql"
 chmod 755 "$tmp" "$tmp/recepteur"
 chmod 644 "$tmp/"*.sql "$tmp/avec_extensions.sh"
 # Pas de montage du dépôt, de socket Docker, de port exposé ni de route externe.
-docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --pids-limit 160 --memory 1g --user postgres --entrypoint /bin/bash \
-  --tmpfs /tmp:rw,nosuid,nodev,size=480m,mode=1777 \
-  --mount "type=bind,src=$tmp,dst=/essai,readonly" \
-  "$image" /essai/avec_extensions.sh
+for mode in off on; do
+  echo "MPP-65 cron.use_background_workers=$mode"
+  docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --pids-limit 160 --memory 1g --user postgres --entrypoint /bin/bash \
+    --tmpfs /tmp:rw,nosuid,nodev,size=480m,mode=1777 \
+    --mount "type=bind,src=$tmp,dst=/essai,readonly" \
+    "$image" /essai/avec_extensions.sh "$mode"
+done
