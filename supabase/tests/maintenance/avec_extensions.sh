@@ -60,6 +60,8 @@ do $$begin
  end if;
 end$$;
 create role postgres login nosuperuser bypassrls;
+-- Même rôle de supervision que sur la plateforme. cron.log_run est masqué sans lui.
+grant pg_monitor to postgres;
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
@@ -79,6 +81,7 @@ select extname,extversion from pg_extension where extname in ('pg_cron','pg_net'
 SQL
 export PGOPTIONS="-c client_min_messages=warning -c statement_timeout=60s"
 assert_sql "current_user='postgres' and session_user=current_user and not (select rolsuper from pg_roles where rolname=current_user) and not has_table_privilege('cron.job','UPDATE')" proprietaire
+assert_sql "exists(select from pg_settings where name='cron.log_run' and setting='on') and current_setting('cron.use_background_workers')='$1'" supervision
 for f in /essai/00.sql /essai/legacy.sql /essai/202607140*.sql /essai/seed.sql /essai/20260714100000_*.sql; do
   ps -f "$f" >/dev/null
 done
