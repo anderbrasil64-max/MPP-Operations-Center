@@ -16,6 +16,7 @@ declare
   code_a text:=encode(extensions.gen_random_bytes(18),'hex');
   sess_j text;
   sess_a text;
+  sessions_avant bigint;
   compet bigint;
   fragments jsonb:=jsonb_build_array(jsonb_build_object('sequence',0,'contenu','Essai isolé','mentionsAutorisees','[]'::jsonb));
   payload jsonb;
@@ -86,21 +87,30 @@ begin
   end loop;
   if compte<>52 then raise exception 'Couverture incomplète'; end if;
   -- Exercer les points d'entrée réellement utilisés par le site et le bot.
+  select count(*) into sessions_avant from app_private.sessions;
   begin
-    perform public.ouvrir_session_joueur_site('Pilote_Verrou',code_j);
-    raise exception 'Connexion non bloquée';
+    -- Cette RPC convertit les exceptions en refus JSON pour ne pas divulguer la cause.
+    resultat:=public.ouvrir_session_joueur_site('Pilote_Verrou',code_j);
+    if resultat->>'succes' is distinct from 'false' or resultat ? 'sessionToken'
+       or resultat->>'message' is distinct from 'Identification indisponible.' then
+      raise exception 'Connexion non bloquée';
+    end if;
   exception when sqlstate 'PT503' then null;
   end;
+  if (select count(*) from app_private.sessions)<>sessions_avant
+     then raise exception 'Nouvelle session malgré la fermeture'; end if;
   begin
     resultat:=public.api_joueur_site(sess_j,'sauvegarder_presences',
       jsonb_set(payload,'{presences,0,statut}',to_jsonb('Absent'::text)));
-    if resultat->>'succes' is distinct from 'false' then raise exception 'Session joueur non bloquée'; end if;
+    if resultat->>'succes' is distinct from 'false' or resultat->>'message' is distinct from 'Action joueur indisponible.'
+    then raise exception 'Session joueur non bloquée'; end if;
   exception when sqlstate 'PT503' then null;
   end;
   begin
     resultat:=public.api_admin_site(sess_a,'ajouter_date',jsonb_build_object(
       'operationId',extensions.gen_random_uuid(),'idCompetition',compet,'dateCompetition',current_date+2,'horaires','21:00'));
-    if resultat->>'succes' is distinct from 'false' then raise exception 'Session officier non bloquée'; end if;
+    if resultat->>'succes' is distinct from 'false' or resultat->>'message' is distinct from 'Action officier indisponible.'
+    then raise exception 'Session officier non bloquée'; end if;
   exception when sqlstate 'PT503' then null;
   end;
   begin
