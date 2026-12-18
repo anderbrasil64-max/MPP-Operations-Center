@@ -199,7 +199,10 @@ do $$begin
 end$$;
 SQL
 later=$!
-wait_sql "exists (select from cron.job_run_details where jobid=4 and status='running' and end_time is null) and exists(select from pg_stat_activity where application_name='essai-retarde' and wait_event='PgSleep')" lancement_long
+# Attendre que la tâche et le second client soient entrés dans leur attente SQL.
+wait_sql "exists (select from cron.job_run_details r join pg_stat_activity a on a.pid=r.job_pid
+  where r.jobid=4 and r.status='running' and r.end_time is null and a.wait_event='PgSleep')
+  and exists(select from pg_stat_activity where application_name='essai-retarde' and wait_event='PgSleep')" lancement_long
 runid=$(query "select max(runid) from cron.job_run_details where jobid=4 and end_time is null")
 [[ "$runid" =~ ^[0-9]+$ ]]
 query "select mpp_maintenance.piloter('fermer')" >/dev/null
@@ -226,27 +229,67 @@ echo "MPP-65 statut de la tâche arrêtée = $why"
 busy="exists(select from cron.job_run_details r join pg_stat_activity a on a.pid=r.job_pid where r.runid=$runid and a.backend_start<=r.end_time and a.state='active')"
 residual=$(query "select $busy")
 echo "MPP-65 connexion toujours active après clôture dans le journal = $residual"
-if [[ "$residual" == t ]]; then
+# Dans le mode client testé, l'absence de reproduction ne doit jamais compter
+# comme un succès. Un worker interne peut au contraire être déjà arrêté.
+if [[ "$1" == off && "$residual" != t ]]; then
+  echo 'MPP-65 cas résiduel non reproduit en mode client' >&2
+  exit 1
+fi
+refus_cron() {
   ps <<'SQL'
 begin;
 do $$begin
  begin
    perform mpp_maintenance.autoriser_intervention(true);
    raise exception 'Intervention admise avec une connexion Cron résiduelle';
- exception when sqlstate 'P6207' then null;
+ exception when sqlstate 'P6207' then
+   if sqlerrm <> 'Connexion Cron encore en cours' then raise; end if;
  end;
  begin
    perform mpp_maintenance.piloter('ouvrir');
    raise exception 'Reprise admise avec une connexion Cron résiduelle';
- exception when sqlstate 'P6207' then null;
+ exception when sqlstate 'P6207' then
+   if sqlerrm <> 'Connexion Cron encore en cours' then raise; end if;
  end;
+ if (select manuelle from mpp_maintenance.etat) is distinct from true
+    or exists(select from cron.job where active) then
+   raise exception 'La fermeture a changé après un refus';
+ end if;
 end$$;
 rollback;
 SQL
+}
+if [[ "$residual" == t ]]; then
+  refus_cron
+  echo 'MPP-65 REFUS - intervention et réouverture bloquées après annulation'
 fi
 wait "$later"
 wait_sql "not $busy and $idle" arret_backend
+# Vérifier la disparition de la connexion sans écarter un état de session inactif.
+wait_sql "not exists (select from pg_stat_activity a join cron.job_run_details r on r.job_pid=a.pid
+  where r.runid=$runid and a.backend_start<=r.end_time)" deconnexion
 ps -c "begin; select mpp_maintenance.autoriser_intervention(true); rollback" >/dev/null
+
+# Isoler le second contrôle de sécurité. Ce client local est identifié par son
+# nom d'application et n'a aucune exécution correspondante dans le journal.
+# L'entrée reste ouverte jusqu'à la fin des deux contrôles, sans temporisation fixe.
+mkfifo /tmp/client-cron
+PGAPPNAME=pg_cron ps </tmp/client-cron >/dev/null &
+client=$!
+exec 9>/tmp/client-cron
+printf '%s\n' 'select 1;' >&9
+sans_trace="exists(select from pg_stat_activity a where a.datname=current_database()
+  and a.usename=current_user and a.application_name='pg_cron' and a.backend_type='client backend'
+  and a.state='idle' and not exists(select from cron.job_run_details r
+    where r.job_pid=a.pid and (r.end_time is null or a.backend_start<=r.end_time)))"
+wait_sql "$sans_trace" client_sans_trace
+refus_cron
+assert_sql "$sans_trace" client_encore_connecte
+exec 9>&-
+wait "$client"
+wait_sql "not $sans_trace" fin_client_sans_trace
+ps -c "begin; select mpp_maintenance.autoriser_intervention(true); rollback" >/dev/null
+echo 'MPP-65 REFUS - client sans trace bloqué, intervention possible après déconnexion'
 assert_sql "not exists (select from public.journal_activite where action='tardif')" blocage_cron
 query "begin;select mpp_maintenance.piloter('ouvrir');select cron.alter_job(4,active=>false);commit" >/dev/null
 ps -f /essai/retirer_garde.sql >/dev/null
