@@ -4,6 +4,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { generateCutoverSeed } from "./generate-cutover-seed.mjs";
+import { verifierMaintenance } from "./lib/maintenance-tests.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const managedRoles = Object.freeze(["anon", "authenticated", "service_role"]);
@@ -741,6 +742,14 @@ export async function runDatabaseTests() {
       "login nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls"
     );
     await runRestrictedDeployerScenario(target, deployerRole);
+
+    await withEphemeralDatabase(target, "maintenance", async (databaseName) => {
+      for (const phase of databaseExecutionOrder) {
+        await executeDatabasePhase(phase, databaseName, testPlan);
+        if (phase === "cutover-06") break;
+      }
+      await verifierMaintenance(databaseName, sqlFile, runPsql);
+    });
 
     await withEphemeralDatabase(target, "full-forward", async (databaseName) => {
       for (const phase of databaseExecutionOrder) {
