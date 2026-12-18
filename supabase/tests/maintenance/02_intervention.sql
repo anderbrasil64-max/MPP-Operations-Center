@@ -17,11 +17,26 @@ begin
   exception when sqlstate 'P6207' then null;
   end;
   begin
-    insert into cron.job_run_details values(1,null);
+    insert into cron.job_run_details(jobid,end_time) values(1,null);
     perform mpp_maintenance.autoriser_intervention(true);
     raise exception 'Tâche déjà en cours ignorée';
   exception when sqlstate 'P6207' then null;
   end;
+  -- Fin déjà enregistrée, mais notre connexion d'essai existe encore.
+  insert into cron.job_run_details(jobid,end_time,job_pid)
+  values(1,clock_timestamp(),pg_backend_pid());
+  begin
+    perform mpp_maintenance.autoriser_intervention(true);
+    raise exception 'Connexion résiduelle ignorée';
+  exception when sqlstate 'P6207' then null;
+  end;
+  begin
+    perform mpp_maintenance.piloter('ouvrir');
+    raise exception 'Reprise prématurée';
+  exception when sqlstate 'P6207' then null;
+  end;
+  -- Un ancien PID déjà réattribué ne doit pas interdire une intervention.
+  update cron.job_run_details set end_time='2000-01-01 00:00+00' where jobid=1;
 end;
 $controle$;
 select mpp_maintenance.autoriser_intervention(true);

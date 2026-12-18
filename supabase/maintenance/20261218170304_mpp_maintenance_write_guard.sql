@@ -16,6 +16,9 @@ begin
       ((phase=6 and phase_name='privileges_rls_cutover') or (phase=7 and phase_name='legacy_cleanup'))
   ) then raise exception 'Phase 06 ou 07 requise'; end if;
   if to_regclass('cron.job') is null or to_regclass('cron.job_run_details') is null
+     or not exists(select from pg_catalog.pg_attribute
+                   where attrelid=to_regclass('cron.job_run_details') and attname='job_pid'
+                     and atttypid='integer'::regtype and not attisdropped)
      or to_regclass('net.http_request_queue') is null
      or to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is null then
     raise exception 'Vérifier pg_cron et pg_net avant installation';
@@ -151,6 +154,31 @@ begin
 end;
 $pause$;
 
+-- Un job annulé peut avoir une date de fin avant la déconnexion de son client.
+-- Comparer aussi les PID et les dates afin de distinguer la réutilisation d'un PID.
+create function mpp_maintenance.verifier_arret_cron() returns void
+language plpgsql volatile security invoker set search_path = ''
+as $arret$
+begin
+  if exists(select from pg_catalog.pg_extension where extname='pg_cron')
+     and not exists(select from pg_catalog.pg_settings where name='cron.log_run' and setting='on')
+  then raise exception 'Suivi Cron indisponible' using errcode='P6207'; end if;
+  perform pg_catalog.pg_stat_clear_snapshot();
+  if exists (
+    select from cron.job_run_details r
+    join mpp_maintenance.planification p using(jobid)
+    left join pg_catalog.pg_stat_activity a
+      on a.pid=r.job_pid and a.datname=current_database()
+         and (a.backend_start is null or a.backend_start<=r.end_time)
+    where r.end_time is null or a.pid is not null
+  ) or exists (
+    select from pg_catalog.pg_stat_activity a
+    where a.datname=current_database() and a.usename=current_user
+      and a.backend_type='client backend' and a.application_name='pg_cron'
+  ) then raise exception 'Connexion Cron encore en cours' using errcode='P6207'; end if;
+end;
+$arret$;
+
 -- Une fermeture automatique porte une référence unique. Sa fin ne libère jamais
 -- la fermeture manuelle. Aucune expiration ni ouverture dans une clause de nettoyage.
 create function mpp_maintenance.piloter(action text, reference uuid default null)
@@ -192,6 +220,7 @@ begin
     end loop;
     perform mpp_maintenance.verifier_pause();
   elsif avant and not apres then
+    perform mpp_maintenance.verifier_arret_cron();
     for tache in select jobid from mpp_maintenance.planification where active_avant order by jobid loop
       perform cron.alter_job(tache,active=>true);
     end loop;
@@ -225,9 +254,8 @@ begin
     raise exception 'Fermeture préalable et contrôle externe requis' using errcode='P6206';
   end if;
   perform mpp_maintenance.verifier_pause();
-  if exists(select 1 from cron.job_run_details r join mpp_maintenance.planification p using(jobid)
-       where r.end_time is null)
-     or exists(select 1 from net.http_request_queue)
+  perform mpp_maintenance.verifier_arret_cron();
+  if exists(select 1 from net.http_request_queue)
      or exists(select 1 from public.rappels_presence_discord where statut='en_cours')
      or exists(select 1 from app_private.rappel_fragments where statut='en_cours') then
     raise exception 'Travaux en attente de vérification' using errcode='P6207';

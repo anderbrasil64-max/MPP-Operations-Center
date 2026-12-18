@@ -21,6 +21,7 @@ end;
 $retrait$;
 drop function mpp_maintenance.autoriser_intervention(boolean);
 drop function mpp_maintenance.piloter(text,uuid);
+drop function mpp_maintenance.verifier_arret_cron();
 drop function mpp_maintenance.verifier_pause();
 drop function mpp_maintenance.taches();
 drop function mpp_maintenance.integrite();

@@ -232,12 +232,18 @@ do $$begin
    raise exception 'Intervention admise avec une connexion Cron résiduelle';
  exception when sqlstate 'P6207' then null;
  end;
+ begin
+   perform mpp_maintenance.piloter('ouvrir');
+   raise exception 'Reprise admise avec une connexion Cron résiduelle';
+ exception when sqlstate 'P6207' then null;
+ end;
 end$$;
 rollback;
 SQL
 fi
 wait "$later"
-wait_sql "not $busy" arret_backend
+wait_sql "not $busy and $idle" arret_backend
+ps -c "begin; select mpp_maintenance.autoriser_intervention(true); rollback" >/dev/null
 assert_sql "not exists (select from public.journal_activite where action='tardif')" blocage_cron
 query "begin;select mpp_maintenance.piloter('ouvrir');select cron.alter_job(4,active=>false);commit" >/dev/null
 ps -f /essai/retirer_garde.sql >/dev/null

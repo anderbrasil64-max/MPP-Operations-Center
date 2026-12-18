@@ -15,7 +15,7 @@ create table cron.job (
   command text default 'select 1', database text default current_database(),
   username text default current_user, nodename text default 'localhost', nodeport int default 5432
 );
-create table cron.job_run_details(jobid bigint,end_time timestamptz);
+create table cron.job_run_details(jobid bigint,end_time timestamptz,job_pid integer);
 create table net.http_request_queue(id bigint);
 insert into cron.job(jobid,jobname,active) values
  (1,'mpp-a',true),(2,'mpp-b',true),(3,'mpp-c',false),(4,'mpp-d',true);

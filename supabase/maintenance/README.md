@@ -16,6 +16,12 @@ Ces fichiers sont **hors du répertoire des migrations automatiques**. Le runner
 
 Le script scripts/run-database-tests.mjs conserve les vérifications existantes de cible locale, de version et de création d’une base temporaire. Son scénario maintenance rejoue les migrations d’essai, installe une simulation de pg_cron et pg_net, exécute les contrats et utilise des processus psql distincts pour observer les blocages réels. Aucun service Discord n’est sollicité. Les lignes MPP-62 PASS identifient les étapes vérifiées dans le journal.
 
+## Recette 6.5 avec les extensions réelles
+
+Sur la branche d’essai, GitHub Actions lance également `bash scripts/test-maintenance-extensions.sh`. Le script utilise Docker, Go et Node.js. Il initialise deux conteneurs successifs sans route externe, avec PostgreSQL 17.6, pg_cron 1.6.4 et pg_net 0.20.3. Les données sont fictives. Les quatre tâches contactent uniquement le récepteur local, en mode connexion SQL puis en mode processus d’arrière-plan.
+
+Une tâche peut être marquée annulée alors que sa connexion est encore active. L’autorisation technique et la dernière réouverture exigent donc un suivi Cron actif et l’absence de connexion résiduelle. En cas de refus P6207, rester fermé et contrôler les travaux en cours avant de réessayer. Une requête déjà transmise par pg_net peut être absente de sa file. Il faut toujours vérifier les envois externes séparément.
+
 ## Limites avant un éventuel déploiement
 
 - Vérifier les droits du propriétaire et les vraies extensions sur une préproduction dédiée. Le double de test ne lance pas de tâche.
