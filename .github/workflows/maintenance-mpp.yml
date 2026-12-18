@@ -1,0 +1,62 @@
+name: Maintenance MPP
+
+# Publication unique de la page publique. Aucun fichier de l'application.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "maintenance/index.html"
+      - ".github/workflows/maintenance-mpp.yml"
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  page:
+    if: github.ref == 'refs/heads/main' && github.event.before == '43cd1859d3260a193b296e7d750aac6da7dc4d97'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Lire seulement la page de maintenance
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            maintenance/index.html
+          sparse-checkout-cone-mode: false
+      - name: Verifier le document approuve et isoler la publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f maintenance/index.html
+          test ! -L maintenance/index.html
+          echo '25b8d3fb24a4bd217384e9a1f882884a29bd329b2667bfd525f120b26eb34d05  maintenance/index.html' | sha256sum --check -
+          mkdir site-dist
+          cp maintenance/index.html site-dist/index.html
+          cp maintenance/index.html site-dist/404.html
+          printf '%s\n' 'mpp-clan.fr' > site-dist/CNAME
+          test "$(find site-dist -type f | wc -l)" -eq 3
+      - name: Preparer la page seule
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: site-dist
+          name: github-pages
+  deploy:
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Afficher la maintenance
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
