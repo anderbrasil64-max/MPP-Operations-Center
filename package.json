@@ -24,9 +24,10 @@
     "ci:pages": "npm run test:all"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
     "@playwright/test": "1.61.1",
     "axe-core": "4.12.1",
-    "eslint": "10.7.0",
+    "eslint": "10.17.0",
     "eslint-plugin-security": "4.0.1",
     "jsdom": "29.1.1",
     "yaml": "2.9.0"

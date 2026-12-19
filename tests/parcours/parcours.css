@@ -64,3 +64,19 @@ h1:focus-visible, h2:focus-visible { outline: none; text-decoration: underline #
 @media (min-width: 900px) {
   main:has(.parcours:only-child) { min-height: calc(100svh - 5rem); align-content: center }
 }
+.transition {
+  background: linear-gradient(85deg, #171d23 36%, #171d23ba), url(./alpes.jpg) center/cover;
+}
+.transition h2, .historique h2 { font-size: clamp(1.2rem, 2.5vw, 1.5rem) }
+.resume { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .6rem }
+.resume .ligne { background-color: #12181ee8; border: 1px solid #536375 }
+.resume .ligne:nth-child(3) strong, .historique article:first-of-type strong { color: #ffb279 }
+.historique { gap: .7rem }
+.historique article { gap: .45rem; border-radius: .6rem; grid-template-columns: 1fr auto }
+.historique p { grid-column: 1/-1 }
+.historique time { font-size: .9rem; color: #bdc9d6 }
+@media (max-width: 520px) {
+  .transition { gap: .8rem }
+  .historique article { grid-template-columns: 1fr }
+  .resume .ligne { padding: .6rem .8rem }
+}

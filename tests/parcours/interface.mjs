@@ -76,9 +76,90 @@ function parcours({ joueur: p, grades }) {
   main.append(bloc);
 }
 
+function blocCompte(titre, description) {
+  const section = element("section", undefined, "panneau");
+  section.append(element("p", "Espace MPP", "repere"), element("h1", titre), element("p", description));
+  main.append(section);
+  return section;
+}
+
+function compteSecondaire(s) {
+  const section = element("section", undefined, "panneau");
+  section.append(element("h2", "Compte secondaire"), ligne("Identité WoT simulée", "Sommet"));
+  if (s.statut === "validee") section.append(element("p", "Secondaire validé. Tes droits restent ceux de ton principal."));
+  else if (s.statut === "attente") section.append(element("p", "Validation du secondaire en attente."));
+  else {
+    if (s.motif) section.append(ligne("Motif du refus", s.motif));
+    section.append(bouton("Demander l’ajout de Sommet", () => envoyer({ action: "secondaire" }), "accent"));
+  }
+  main.append(section);
+}
+
+function remplacement({ changement: c, joueur, grades }) {
+  const etapes = {
+    remplacement: ["Remplacer mon principal", "Alpin a quitté le clan. Seul un secondaire déjà validé peut le remplacer."],
+    examen: ["Changement à l’examen", "Le délai est suspendu pendant l’examen de ta demande."],
+    confirmation: ["Reconfirmer mes présences", "Sans réponse à l’échéance, seules tes présences encore futures sur Alpin seront annulées."],
+    termine: ["Changement terminé", "Sommet est ton compte principal."],
+    expire: ["Délai de réponse écoulé", "Les présences futures non reconfirmées ont été annulées."],
+    hors_delai: ["Délai de remplacement écoulé", "Contacte un responsable du clan pour réexaminer ton dossier."],
+    interrompu: ["Demande interrompue", "Contacte un responsable du clan."]
+  };
+  const section = blocCompte(...etapes[c.phase]);
+  section.classList.add("transition");
+  const resume = element("div", undefined, "resume");
+  resume.append(ligne("Compte principal", joueur.pseudo), ligne("Grade effectif", grades[joueur.grade]));
+  section.append(resume);
+  if (["remplacement", "examen", "confirmation"].includes(c.phase)) {
+    const h = Math.floor(c.minutes / 60);
+    const minutes = c.minutes % 60;
+    resume.append(ligne(c.phase === "examen" ? "Temps conservé" : "Temps restant",
+      h + " h" + (minutes ? " " + minutes + " min" : "")));
+  }
+  if (c.phase === "remplacement") {
+    if (c.motif) section.append(ligne("Motif du refus", c.motif));
+    if (c.secondaireValide) section.append(bouton("Proposer Sommet comme principal",
+      () => envoyer({ action: "proposer", tentative: c.tentative }), "accent"));
+    else section.append(element("p", "Aucun secondaire validé. Contacte un responsable du clan."));
+  }
+  if (c.phase === "examen") section.append(ligne("Principal proposé", "Sommet"));
+  const format = new Intl.DateTimeFormat("fr-FR", {
+    day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris"
+  });
+  if (c.creneaux.length) {
+    const libelles = { prevue: "À reconfirmer", confirmee: "Confirmée", annulee: "Annulée" };
+    section.append(element("h2", "Présences futures · heure de Paris"));
+    for (const slot of c.creneaux) section.append(ligne(format.format(new Date(slot.debut)), libelles[slot.etat]));
+  }
+  if (c.phase === "confirmation") {
+    if (c.autorise) section.append(bouton("Reconfirmer mes présences", () => envoyer({ action: "reconfirmer" }), "accent"));
+    else section.append(element("p", "Ce grade ne permet pas de confirmer des présences. Contacte un responsable."));
+  }
+  const historique = element("section", undefined, "panneau");
+  historique.classList.add("historique");
+  historique.append(element("h2", "Messages privés simulés"), element("small", "Du plus récent au plus ancien · Heure de Paris"));
+  if (!c.messages.length) historique.append(element("p", "Aucun message simulé."));
+  for (const m of c.messages) {
+    const nom = m.phase === "confirmation" ? "Présences" : "Principal";
+    const message = element("article");
+    const heure = element("time", format.format(new Date(m.emission)));
+    heure.dateTime = m.emission;
+    message.append(element("strong", nom + (m.seuil ? " · H−" + m.seuil : " · Avis")),
+      heure, element("p", m.texte));
+    historique.append(message);
+  }
+  main.append(historique);
+}
+
 function fiche(d, grades) {
   const carte = element("article");
   const compte = d.type === "compte";
+  const valider = {
+    compte: ["Valider le compte", "Compte validé."],
+    discord: ["Valider la liaison", "Liaison validée."],
+    secondaire: ["Valider le secondaire", "Secondaire validé."],
+    principal: ["Valider le changement", "Changement validé."]
+  }[d.type];
   const titre = element("h3", d.pseudo);
   titre.id = "fiche-" + d.id;
   carte.setAttribute("aria-labelledby", titre.id);
@@ -99,6 +180,11 @@ function fiche(d, grades) {
     choix.addEventListener("change", synchroniser);
     synchroniser();
     carte.append(grade, role);
+  } else if (d.candidat) {
+    carte.append(ligne(d.type === "principal" ? "Nouveau principal" : "Secondaire proposé", d.candidat),
+      ligne("Grade WoT du candidat", grades[d.rangCandidat]), element("p", d.type === "principal"
+        ? "Le joueur devra reconfirmer ses présences futures sous 24 h."
+        : "Le secondaire ne confère aucun droit supplémentaire."));
   } else {
     carte.append(ligne("Grade validé", grades[d.grade]), ligne("Identité Discord", d.alias),
       element("p", "La liaison ne modifie ni le grade ni l’accès au compte."));
@@ -135,10 +221,10 @@ function fiche(d, grades) {
     envoyer({ action: "refuser", id: d.id, motif: champ.value }, "Refus enregistré.");
   });
   refus.append(label, bouton("Annuler", fermer), element("button", "Confirmer le refus", "danger"));
-  actions.append(ouvrir, bouton(compte ? "Valider le compte" : "Valider la liaison", () => {
+  actions.append(ouvrir, bouton(valider[0], () => {
     const ordre = { action: "valider", id: d.id };
     if (compte) Object.assign(ordre, { grade: Number(choix.value), strateur: strateur.checked });
-    envoyer(ordre, compte ? "Compte validé." : "Liaison validée.");
+    envoyer(ordre, valider[1]);
   }, "accent"));
   carte.append(actions, refus);
   return carte;
@@ -146,9 +232,10 @@ function fiche(d, grades) {
 
 function file(vue) {
   const zone = element("section", undefined, "file");
-  zone.append(element(vue.technique ? "h1" : "h2", "Demandes en attente"));
+  if (vue.revue) zone.append(element("p", "Guide · Officier du personnel", "repere"));
+  zone.append(element(vue.technique || vue.revue ? "h1" : "h2", "Demandes en attente"));
   zone.id = "demandes";
-  if (!vue.technique) {
+  if (!vue.technique && !vue.revue) {
     const lien = element("a", "Examiner les demandes (" + vue.demandes.length + ")");
     lien.href = "#demandes";
     zone.tabIndex = -1;
@@ -161,7 +248,9 @@ function file(vue) {
   });
   const choix = element("div", undefined, "actions");
   const liste = element("div", undefined, "liste");
-  for (const [type, nom] of [["compte", "Comptes"], ["discord", "Discord"]]) {
+  const categories = [["compte", "Comptes"], ["discord", "Discord"]];
+  if (vue.revue) categories.push(["secondaire", "Secondaires"], ["principal", "Principaux"]);
+  for (const [type, nom] of categories) {
     const demandes = vue.demandes.filter(d => d.type === type);
     const b = bouton(nom + " (" + demandes.length + ")", () => {
       filtre = type;
@@ -197,9 +286,18 @@ async function envoyer(message, confirmation = "") {
       erreur.textContent = vue.erreur;
       return;
     }
-    document.title = (vue.joueur?.pseudo || "Administration") + " · Simulation MPP";
-    if (vue.joueur) parcours(vue);
-    if (vue.demandes) file(vue);
+    document.title = (vue.revue ? "Guide" : vue.joueur?.pseudo || "MPP") + " · Simulation MPP";
+    if (vue.pause) {
+      blocCompte("Simulation en pause", "Les modifications sont suspendues. Actualise à la reprise.");
+    } else if (vue.reconnexion) {
+      const session = blocCompte("Nouvelle connexion requise", "Tes droits ont changé. Vérifie de nouveau ton identité de jeu.");
+      session.append(bouton("Simuler la reconnexion WoT", () => envoyer({ action: "reconnexion" }), "accent"));
+    } else if (vue.changement) remplacement(vue);
+    else if (vue.joueur) {
+      parcours(vue);
+      if (vue.secondaire) compteSecondaire(vue.secondaire);
+    }
+    if (!vue.pause && vue.demandes) file(vue);
     avis.textContent = confirmation;
   } catch {
     main.replaceChildren();

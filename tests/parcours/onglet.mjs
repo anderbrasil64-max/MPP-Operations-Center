@@ -16,7 +16,11 @@ export async function ouvrirOnglet(page, session) {
     if (url.origin !== "http://127.0.0.1:4173" || !url.pathname.startsWith(chemin)) return route.abort();
     const nom = url.pathname.slice(chemin.length);
     if (nom === "action" && requete.method() === "POST") {
-      const rep = session.traiter(requete.postDataJSON());
+      if (requete.headers()["content-type"] !== "application/json" ||
+          (requete.postDataBuffer()?.length ?? 0) > 2048) return route.fulfill({ status: 400 });
+      let message;
+      try { message = requete.postDataJSON(); } catch { return route.fulfill({ status: 400 }); }
+      const rep = await session.traiter(message);
       return route.fulfill({ status: rep.status, json: rep.body });
     }
     const asset = ressources.get(nom);

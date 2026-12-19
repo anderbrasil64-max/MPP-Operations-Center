@@ -83,6 +83,7 @@ declare
   h mpp_essai.horloge%rowtype;
   c mpp_essai.cycles%rowtype;
   seuil_mp integer;
+  minutes_mp integer;
   contenu text;
 begin
   select * into strict h from mpp_essai.horloge for update;
@@ -138,10 +139,14 @@ begin
     end if;
     if exists(select from mpp_essai.mp_simules m where m.cycle=c.id and m.phase=c.phase
       and (seuil_mp=0 or m.seuil between 1 and seuil_mp)) then continue; end if;
+    minutes_mp:=ceil(extract(epoch from c.echeance-h.utile)/60)::integer;
     insert into mpp_essai.mp_simules(cycle,phase,seuil,emission,texte)
       values(c.id,c.phase,seuil_mp,h.instant,
         case when seuil_mp=0 then '' else 'Rappel · ' end || contenu ||
-        ' Temps restant hors pause · ' || ceil(extract(epoch from c.echeance-h.utile)/60)::text || ' min.')
+        ' Délai restant hors pause · ' ||
+        case when minutes_mp>=60 then (minutes_mp/60)::text || ' h' else '' end ||
+        case when minutes_mp>=60 and minutes_mp%60<>0 then ' ' else '' end ||
+        case when minutes_mp%60<>0 then (minutes_mp%60)::text || ' min' else '' end || '.')
       on conflict do nothing;
   end loop;
 end;
