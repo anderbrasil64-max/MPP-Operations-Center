@@ -1,0 +1,66 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; background: #0e1114; color: #dce5ef; font: 1rem/1.5 system-ui, sans-serif;
+  color-scheme: dark; overflow-wrap: anywhere;
+}
+header, .actions, .role, .ligne { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap }
+header {
+  background: #151a1f; border-bottom: 1px solid #36414c;
+  padding: .8rem max(4%, (100% - 65rem)/2);
+}
+header div { flex: 1; min-width: 9rem }
+small { display: block; color: #bdc9d6 }
+main, #avis, #erreur { max-width: 65rem; width: 92%; margin: auto }
+#avis:not(:empty), #erreur:not(:empty) { margin-top: 1rem; color: #76e7bb }
+#erreur:not(:empty) { color: #ffabae }
+main { padding-block: clamp(1rem, 5vh, 4rem); display: grid; gap: 2rem }
+section, article { background: #191e23; border: 1px solid #394550; border-radius: 1rem; min-width: 0 }
+.parcours { display: grid; grid-template-columns: 42% 58%; overflow: hidden }
+.visuel {
+  background: linear-gradient(180deg,#0715235c,#071019f5 72%), url(./alpes.jpg) center/cover;
+  min-height: 31rem; display: flex; flex-direction: column; justify-content: flex-end;
+}
+.visuel, .panneau, .file { padding: clamp(1rem,4vw,3rem) }
+.panneau { display: grid; gap: 1.15rem; align-content: center; min-width: 0 }
+.clan, h1, h2 { font-size: clamp(1.65rem,3vw,2.25rem); letter-spacing: -.035em; line-height: 1.15 }
+h1,h2,h3,p { margin: 0 }
+h1,h2,h3,strong { color: #f7f9fb }
+.repere { text-transform: uppercase; font-size: .79rem; letter-spacing: .12em; color: #ffad73; font-weight: 750 }
+.visuel .repere { color: white; text-shadow: 0 1px 5px #000; margin-bottom: .5rem }
+ol { padding: 0; list-style-position: inside; margin: 1.6rem 0 0 }
+li { padding: .35rem .7rem; border-left: 3px solid #82909c }
+[aria-current] { border-color: #ff893d; color: #ffad73; font-weight: 700 }
+.ligne { justify-content: space-between; background: #222b33; padding: .8rem 1rem; border-radius: .6rem }
+button, select, textarea {
+  border-radius: .5rem; border: 1px solid #8794a2; padding: .65rem .95rem;
+  font: inherit; color: #fff; background: #12181e; min-height: 46px; max-width: 100%;
+}
+button { cursor: pointer; font-weight: 650 }
+button:hover { border-color: white; text-decoration: underline }
+.accent, [aria-pressed=true] { background: #ff893d; color: #151a20; border-color: #ff893d }
+.danger { background: #ffabad; color: #111 }
+:focus-visible { outline: 3px solid #8ccaff; outline-offset: 3px }
+.compteurs, .liste { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)) }
+.compteurs, .liste, form { margin-top: 1.35rem }
+.compteurs { margin-bottom: 1.3rem }
+.compteurs strong { font-size: 1.6rem; color: #7dedc0 }
+article { background: #12171d; padding: 1rem; display: grid; gap: 1rem; align-content: start }
+input { width: 1.5rem; height: 1.5rem; accent-color: #ff893d }
+select, textarea { display: block; width: 100%; margin-top: .5rem }
+form button { margin: .7rem .4rem 0 0 }
+@media (max-width: 720px) {
+  .parcours { grid-template-columns: 100% }
+  .visuel { min-height: 11rem }
+  .visuel .repere { display: none }
+  ol { margin-top: .6rem; display: grid; grid-template-columns: 1fr 1fr; font-size: .87rem }
+  li { padding: .2rem .4rem }
+  header img { display: none }
+  header button { font-size: .9rem; padding: .5rem }
+  .actions button { flex: 1 1 auto }
+}
+a { color: #ffb279; text-underline-offset: .25em }
+h1:focus-visible, h2:focus-visible { outline: none; text-decoration: underline #ff893d 2px; text-underline-offset: .2em }
+@media (min-width: 900px) {
+  main:has(.parcours:only-child) { min-height: calc(100svh - 5rem); align-content: center }
+}
