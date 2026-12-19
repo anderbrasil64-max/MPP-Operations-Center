@@ -68,6 +68,8 @@ exception
 end;
 $corps$;
 
+\ir 05_reconfirmation.sql
+
 -- Les changements après inscription sont distincts de la première décision.
 savepoint avant_grades;
 create function pg_temp.essayer_grade(

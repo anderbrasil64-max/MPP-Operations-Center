@@ -31,7 +31,10 @@ test("une cible refusée ne déclenche aucun fichier SQL ni processus de test", 
 });
 
 test("le modèle expérimental reste hors migrations, sans privilège élevé ni appel réseau", async () => {
-  for (const chemin of fichiersComptes) {
+  const dossierEssai = "supabase/tests/refonte";
+  const chemins = (await readdir(dossierEssai)).filter(nom => nom.endsWith(".sql"))
+    .map(nom => dossierEssai + "/" + nom);
+  for (const chemin of chemins) {
     assert.match(chemin, /^supabase\/tests\/refonte\/\d{2}_[a-z]+\.sql$/);
     assert.ok(!migrationPlan.includes(chemin));
     const sql = await readFile(chemin, "utf8");
@@ -44,4 +47,17 @@ test("le modèle expérimental reste hors migrations, sans privilège élevé ni
       if (fichier.endsWith(".sql")) assert.doesNotMatch(await readFile(dossier + "/" + fichier, "utf8"), /mpp_essai/i);
     }
   }
+});
+
+test("le banc de comptes exécute la reconfirmation une fois dans la transaction de scénarios", async () => {
+  const sources = await Promise.all(fichiersComptes.map(chemin => readFile(chemin, "utf8")));
+  const inclusions = sources.flatMap(sql => [...sql.matchAll(/^\\ir (.+)$/gm)].map(m => m[1]));
+  assert.deepEqual(inclusions, ["05_reconfirmation.sql"]);
+  const scenario = fichiersComptes.indexOf("supabase/tests/refonte/02_scenarios.sql");
+  const modele = fichiersComptes.indexOf("supabase/tests/refonte/04_principal.sql");
+  assert.ok(modele >= 0 && modele < scenario);
+  assert.match(sources[scenario], /^begin;[\s\S]*^\\ir 05_reconfirmation\.sql$[\s\S]*^rollback;/m);
+  const dossier = "supabase/tests/refonte/";
+  const attendus = (await readdir(dossier)).filter(nom => nom.endsWith(".sql")).sort();
+  assert.deepEqual([...fichiersComptes.map(f => f.slice(dossier.length)), ...inclusions].sort(), attendus);
 });

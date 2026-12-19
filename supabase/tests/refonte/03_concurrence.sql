@@ -64,6 +64,15 @@ declare
   session_test bytea:=extensions.gen_random_bytes(32);
   cible uuid;
 begin
+  if p_cas='rappel' then
+    -- Après les décisions précédentes, deux consommateurs reçoivent le
+    -- même départ et la même échéance. Le deuxième attend le premier.
+    select j.sujet into strict cible from mpp_essai.jeux j
+      join mpp_essai.liaisons l on l.profil=j.profil where j.principal and j.grade_wot=9;
+    perform mpp_essai.depart(cible);
+    perform mpp_essai.avancer('2030-01-03 08:00:00+01');
+    return 'validee';
+  end if;
   select d.id into strict cible
     from mpp_essai.demandes d join mpp_essai.jeux j on j.profil=d.profil and j.principal
     where j.grade_wot=case p_cas when 'compte' then 8 when 'discord' then 9

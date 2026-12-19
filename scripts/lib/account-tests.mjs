@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 export const fichiersComptes = Object.freeze([
   "supabase/tests/refonte/01_comptes.sql",
+  "supabase/tests/refonte/04_principal.sql",
   "supabase/tests/refonte/02_scenarios.sql",
   "supabase/tests/refonte/03_concurrence.sql"
 ]);
@@ -106,4 +107,13 @@ export async function verifierComptes(database, sqlFile, runPsql) {
     "and (select membres=5 and lies=2 and presences=5 from mpp_essai.statistiques);"
   ].join("\n"));
   assert.equal(final, "t", "Une seule décision effective par demande et par profil");
+
+  await testerCourse(database, query, { nom: "rappel", annuler: false, attendu: "validee" });
+  const messages = await query([
+    "select (select count(*)=1 from mpp_essai.cycles)",
+    "and (select count(*)=2 and array_agg(seuil order by emission)=array[0,24]",
+    "  and bool_and(phase='remplacement') from mpp_essai.mp_simules);"
+  ].join("\n"));
+  assert.equal(messages, "t", "Un seul MP initial et un seul rappel après deux traitements");
+  console.info("[database] MPP-PRINCIPAL PASS deux connexions sans doublon");
 }

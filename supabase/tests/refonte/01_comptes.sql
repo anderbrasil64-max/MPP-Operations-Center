@@ -81,6 +81,7 @@ create table mpp_essai.jeux (
   sujet uuid primary key,
   profil uuid not null references mpp_essai.profils,
   principal boolean not null,
+  dans_clan boolean not null default true,
   grade_wot smallint not null references mpp_essai.grades
 );
 create unique index un_principal on mpp_essai.jeux(profil) where principal;
@@ -166,8 +167,9 @@ create table mpp_essai.sessions (
 -- Une seule ligne par joueur validé, uniquement grâce au principal.
 -- Une baisse du grade WoT réduit les droits. Une promotion ne les élargit pas.
 create view mpp_essai.effectif with (security_invoker=true) as
-select p.id, coalesce(d.grade,greatest(p.grade,j.grade_wot)) as grade,
-       coalesce(d.strateur,p.strateur and greatest(p.grade,j.grade_wot)=4) as strateur,
+select p.id, case when j.dans_clan then coalesce(d.grade,greatest(p.grade,j.grade_wot))
+                  else 11::smallint end as grade,
+       j.dans_clan and coalesce(d.strateur,p.strateur and greatest(p.grade,j.grade_wot)=4) as strateur,
        l.profil is not null as discord_lie
 from mpp_essai.profils p
 join mpp_essai.jeux j on j.profil=p.id and j.principal
@@ -181,7 +183,7 @@ create view mpp_essai.promotions with (security_invoker=true) as
 select e.id,p.revision,e.grade as grade_actuel,j.grade_wot as proposition
 from mpp_essai.effectif e join mpp_essai.profils p on p.id=e.id
 join mpp_essai.jeux j on j.profil=e.id and j.principal
-where j.grade_wot<e.grade;
+where j.dans_clan and j.grade_wot<e.grade;
 
 create view mpp_essai.eligibles with (security_invoker=true) as
 select id,grade,strateur from mpp_essai.effectif where grade<11;
@@ -432,7 +434,7 @@ begin
   if not found or cible.revision is distinct from p_revision then
     raise exception 'Profil à réexaminer' using errcode='P7103';
   end if;
-  select grade_wot into wot from mpp_essai.jeux where profil=p_profil and principal for share;
+  select grade_wot into wot from mpp_essai.jeux where profil=p_profil and principal and dans_clan for share;
   if not found or wot is distinct from p_wot_lu then
     raise exception 'Grade à réexaminer' using errcode='P7103';
   end if;
