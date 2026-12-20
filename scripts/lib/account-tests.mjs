@@ -126,4 +126,12 @@ export async function verifierComptes(database, sqlFile, runPsql) {
   ].join("\n"));
   assert.equal(messages, "t", "Un seul MP initial et un seul rappel après deux traitements");
   console.info("[database] MPP-PRINCIPAL PASS deux connexions sans doublon");
+
+  await testerCourse(database, query, { nom: "pause", annuler: true, attendu: "validee" });
+  assert.equal(await query("select not pause from mpp_essai.horloge;"), "t");
+  await testerCourse(database, query, { nom: "pause", annuler: false, attendu: "suspendue" });
+  assert.equal(await query("select pause from mpp_essai.horloge;"), "t");
+  await query("select mpp_essai.avancer(instant,false) from mpp_essai.horloge;");
+  assert.equal(await query("select not pause and (select count(*)=2 from mpp_essai.mp_simules) from mpp_essai.horloge;"), "t");
+  console.info("[database] MPP-REGLAGES PASS ancien onglet, annulation et reprise simulées");
 }

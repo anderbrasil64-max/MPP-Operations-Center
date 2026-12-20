@@ -75,6 +75,20 @@ declare
   calendrier uuid;
   horaire timestamptz;
 begin
+  if p_cas='pause' then
+    if p_premier then
+      perform mpp_essai.avancer(instant,true) from mpp_essai.horloge;
+      return 'validee';
+    end if;
+    -- Le second processus représente un ancien onglet. La protection doit
+    -- relire l'état après le commit ou l'annulation du premier processus.
+    begin
+      update mpp_essai.profils set grade=grade where grade=2;
+      if not found then raise exception 'Fixture absente'; end if;
+      return 'validee';
+    exception when sqlstate 'P7201' then return 'suspendue';
+    end;
+  end if;
   if p_cas='presence' then
     select competition,debut into strict calendrier,horaire from mpp_essai.creneaux;
     select sujet into strict cible from mpp_essai.jeux where grade_wot=10 and principal;

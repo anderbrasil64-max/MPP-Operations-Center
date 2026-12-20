@@ -80,6 +80,17 @@ test("suspension, refus, réactivation et dossier hors délai sans secondaire", 
     await expect(page.getByRole("heading", { name: "Reconfirmer mes présences" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Reconfirmer mes présences" })).toBeEnabled();
     await accessible(page);
+    await cliquer(page, "Reconfirmer mes présences");
+    await voir(page, "Changement terminé");
+    await cliquer(page, "Simuler la vérification Discord");
+    await cliquer(page, "Demander la liaison Discord");
+    await voir(page, "Validation de la liaison en attente.");
+    await cliquer(chef, "Actualiser");
+    await cliquer(chef, "Discord (1)");
+    await cliquer(chef, "Valider la liaison");
+    await voir(chef, "Liaison validée.");
+    await cliquer(page, "Actualiser");
+    await expect(page.getByRole("heading", { name: "Liaison Discord" })).toHaveCount(0);
   } finally {
     await essai.fermer();
   }

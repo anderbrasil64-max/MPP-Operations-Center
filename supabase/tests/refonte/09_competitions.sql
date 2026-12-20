@@ -177,5 +177,49 @@ begin
 end;
 $doublon$;
 rollback to savepoint avant_competitions;
+do $successifs$
+declare
+  j record;
+  direction bytea:=pg_temp.ouvrir(null);
+  s bytea;
+  premier uuid;
+  suivant uuid;
+  tiers uuid:=gen_random_uuid();
+  demande uuid;
+  t timestamptz;
+begin
+  select * into strict j from pg_temp.preparer(9,8,true);
+  select instant+interval '60 hours' into strict t from mpp_essai.horloge;
+  s:=pg_temp.ouvrir(j.personne);
+  demande:=mpp_essai.demander(s,pg_temp.attester('secondaire',9,j.personne,tiers));
+  perform mpp_essai.decider(direction,demande,true);
+  insert into mpp_essai.disponibilites(jeu,debut)
+    values(j.principal,t),(j.secondaire,t+interval '2 hours');
+  premier:=mpp_essai.depart(j.principal);
+  perform mpp_essai.proposer(pg_temp.ouvrir(j.personne),premier,j.secondaire,0);
+  perform mpp_essai.trancher(direction,premier,1,true);
+  perform pg_temp.avance(3);
+  s:=pg_temp.ouvrir(j.personne);
+  suivant:=mpp_essai.depart(j.secondaire);
+  perform pg_temp.verifier(mpp_essai.cible_confirmation(premier) is null,'pas de transfert vers un compte parti');
+  perform mpp_essai.proposer(pg_temp.ouvrir(j.personne),suivant,tiers,0);
+  perform mpp_essai.trancher(direction,suivant,1,true);
+  begin
+    perform mpp_essai.reconfirmer(s,premier);
+    raise exception 'ancienne session valide';
+  exception when sqlstate 'P7101' then null;
+  end;
+  perform pg_temp.verifier((select max(echeance)-min(echeance)=interval '3 hours'
+      from mpp_essai.cycles where phase='confirmation') and mpp_essai.cible_confirmation(premier)=tiers,
+      'les deux échéances restent distinctes');
+  s:=pg_temp.ouvrir(j.personne);
+  perform pg_temp.verifier(mpp_essai.reconfirmer(s,premier)=1,'reprise sur le troisième compte');
+  perform pg_temp.avance(24);
+  perform pg_temp.verifier((select etat='confirmee' and jeu=tiers from mpp_essai.disponibilites where cycle=premier)
+      and (select etat='annulee' and jeu=j.secondaire from mpp_essai.disponibilites where cycle=suivant),
+      'les décisions de reconfirmation sont indépendantes');
+end;
+$successifs$;
+rollback to savepoint avant_competitions;
 release savepoint avant_competitions;
 \echo MPP-COMPETITIONS PASS choix par periode, Paris, Discord, refus, reconfirmation et annulation.

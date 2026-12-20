@@ -82,6 +82,18 @@ create table mpp_essai.mp_simules (
 
 -- Le verrou sur l'horloge sérialise les traitements dans ce petit banc
 -- d'essai. Les dates de compétition restent en temps civil, même en pause.
+-- Un deuxième changement approuvé n'efface ni la première demande ni son
+-- échéance. Seul un principal validé pour le même titulaire peut la reprendre.
+create function mpp_essai.cible_confirmation(p_cycle uuid) returns uuid
+language sql stable security invoker set search_path='' as $f$
+  select j.sujet from mpp_essai.cycles c join mpp_essai.jeux j on j.profil=c.profil
+    and j.principal and j.dans_clan
+  where c.id=p_cycle and c.phase='confirmation'
+    and (j.sujet=c.candidat or exists(select from mpp_essai.cycles suivant
+      join mpp_essai.examens x on x.cycle=suivant.id and x.accepte and x.candidat=j.sujet
+      where suivant.profil=c.profil and suivant.ordre>c.ordre));
+$f$;
+
 create function mpp_essai.avancer(p_instant timestamptz,p_pause boolean default false)
 returns void language plpgsql security invoker set search_path='' set timezone='UTC'
 as $f$
@@ -125,8 +137,8 @@ begin
       end if;
       -- En cas de suspension ou de nouveau départ, l'échéance demeure,
       -- mais ne pas inciter à une action désormais interdite.
-      if not exists(select from mpp_essai.eligibles e join mpp_essai.jeux j on j.profil=e.id
-        where e.id=c.profil and j.principal and j.sujet=c.candidat) then continue; end if;
+      if not exists(select from mpp_essai.eligibles e where e.id=c.profil)
+        or mpp_essai.cible_confirmation(c.id) is null then continue; end if;
     end if;
     if (h.silence and extract(hour from h.instant at time zone 'Europe/Paris')<8)
        or not exists(select from mpp_essai.liaisons where profil=c.profil) then
@@ -261,8 +273,10 @@ begin
   -- confirmer les présences une fois le nouveau principal mis en place.
   update mpp_essai.profils set grade=greatest(grade,nouveau_rang),
     strateur=strateur and greatest(grade,nouveau_rang)=4,revision=revision+1 where id=p.id;
-  update mpp_essai.disponibilites set cycle=c.id
-    where jeu=c.ancien and debut>h.instant and etat<>'annulee';
+  update mpp_essai.disponibilites d set cycle=c.id
+    where d.jeu=c.ancien and d.debut>h.instant and d.etat<>'annulee'
+      and not exists(select from mpp_essai.cycles en_cours
+        where en_cours.id=d.cycle and en_cours.phase='confirmation');
   concerne:=found;
   update mpp_essai.cycles set phase=case when concerne then 'confirmation' else 'termine' end,
     echeance=h.utile+make_interval(hours=>h.heures_confirmation),reste=null where id=c.id;
@@ -278,6 +292,7 @@ declare
   a mpp_essai.acteur;
   c mpp_essai.cycles%rowtype;
   nombre integer;
+  cible uuid;
 begin
   select * into strict h from mpp_essai.horloge for update;
   if h.pause then raise exception 'Pause' using errcode='P7201'; end if;
@@ -285,20 +300,21 @@ begin
   if a.technique or a.grade=11 then raise exception 'Présences interdites' using errcode='42501'; end if;
   select * into c from mpp_essai.cycles where id=p_cycle and phase='confirmation'
     and profil=a.profil and echeance>h.utile for update;
-  if not found or not exists(select from mpp_essai.jeux
-    where sujet=c.candidat and profil=a.profil and principal and dans_clan) then
+  cible:=mpp_essai.cible_confirmation(c.id);
+  if cible is null then
     raise exception 'Confirmation indisponible' using errcode='P7202';
   end if;
   -- En cas de doublon historique, le joueur peut explicitement conserver
   -- son choix sur le nouveau principal. Une autre compétition reste bloquante.
-  if p_conserver then
+  if p_conserver and cible<>c.ancien then
     update mpp_essai.disponibilites d set etat='annulee'
       where d.cycle=c.id and d.jeu=c.ancien and d.debut>h.instant and d.etat<>'annulee'
-      and exists(select from mpp_essai.disponibilites b where b.jeu=c.candidat and b.debut=d.debut
-        and b.etat<>'annulee' and b.competition is not distinct from d.competition);
+      and exists(select from mpp_essai.disponibilites b where b.jeu=cible and b.debut=d.debut
+        and b.etat<>'annulee' and b.competition is not distinct from d.competition
+        and not exists(select from mpp_essai.cycles autre where autre.id=b.cycle and autre.phase='confirmation'));
   end if;
   -- Sans choix explicite, un conflit laisse tout le lot inchangé.
-  update mpp_essai.disponibilites set jeu=c.candidat,etat='confirmee'
+  update mpp_essai.disponibilites set jeu=cible,etat='confirmee'
     where cycle=c.id and jeu=c.ancien and debut>h.instant and etat<>'annulee';
   get diagnostics nombre=row_count;
   update mpp_essai.cycles set phase='termine' where id=c.id;

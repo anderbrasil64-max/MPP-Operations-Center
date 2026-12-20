@@ -131,7 +131,7 @@ function remplacement({ changement: c, joueur, grades }) {
   if (c.phase === "remplacement") {
     if (c.motif) section.append(ligne("Motif du refus", c.motif));
     if (c.secondaireValide) section.append(bouton("Proposer " + c.cible + " comme principal",
-      () => envoyer({ action: "proposer", tentative: c.tentative }), "accent"));
+      () => envoyer({ action: "proposer", tentative: c.tentative, dossier: c.dossier }), "accent"));
     else {
       section.append(element("p", "Aucun secondaire validé. Fais vérifier ton ancien compte et " + c.cible + "."));
       recours(section, c.retour);
@@ -149,10 +149,13 @@ function remplacement({ changement: c, joueur, grades }) {
       slot.doublon ? "Déjà inscrit sur le nouveau principal" : libelles[slot.etat]));
   }
   if (c.phase === "confirmation") {
+    if (c.restants > 1) section.append(element("p", c.restants +
+      " demandes en attente. Celle qui expire en premier est affichée. Chaque réponse porte uniquement sur les créneaux ci-dessus."));
     if (c.autorise && c.creneaux.some(s => s.doublon)) {
       section.append(element("p", "Les doublons de l’ancien compte seront annulés. Les autres créneaux futurs seront transférés."),
-        bouton("Garder mes inscriptions et confirmer le reste", () => envoyer({ action: "conserver" }), "accent"));
-    } else if (c.autorise) section.append(bouton("Reconfirmer mes présences", () => envoyer({ action: "reconfirmer" }), "accent"));
+        bouton("Garder mes inscriptions et confirmer le reste", () => envoyer({ action: "conserver", dossier: c.dossier }), "accent"));
+    } else if (c.autorise) section.append(bouton("Reconfirmer mes présences",
+      () => envoyer({ action: "reconfirmer", dossier: c.dossier }), "accent"));
     else section.append(element("p", "Ce grade ne permet pas de confirmer des présences. Contacte un responsable."));
   }
   const historique = element("section", undefined, "panneau");
@@ -169,6 +172,19 @@ function remplacement({ changement: c, joueur, grades }) {
     historique.append(message);
   }
   main.append(historique);
+  if (["termine", "expire", "confirmation"].includes(c.phase) && joueur.discord !== "valide") {
+    const liaison = element("section", undefined, "panneau");
+    liaison.append(element("h2", "Liaison Discord"));
+    if (joueur.discord === "attente") liaison.append(element("p", "Validation de la liaison en attente."));
+    else if (joueur.discord === "preuve") {
+      liaison.append(ligne("Identité Discord", joueur.alias),
+        bouton("Demander la liaison Discord", () => envoyer({ action: "lier" })));
+    } else {
+      if (joueur.motif) liaison.append(ligne("Motif du refus", joueur.motif));
+      liaison.append(bouton("Simuler la vérification Discord", () => envoyer({ action: "verifier" })));
+    }
+    main.append(liaison);
+  }
 }
 
 function fiche(d, grades) {

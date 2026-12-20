@@ -103,7 +103,9 @@ async function cycle(tx, profil) {
     "ceil(extract(epoch from coalesce(c.reste,c.echeance-h.utile))/60)::int as minutes,x.motif " +
     "from mpp_essai.cycles c cross join mpp_essai.horloge h " +
     "left join mpp_essai.examens x on x.cycle=c.id and x.tentative=c.tentative " +
-    "where c.profil=$1 order by c.ordre desc limit 1", profil);
+    "where c.profil=$1 order by case when c.phase in ('remplacement','examen','recours') then 0 " +
+    "when mpp_essai.cible_confirmation(c.id) is not null then 1 else 2 end, " +
+    "case when mpp_essai.cible_confirmation(c.id) is not null then c.echeance end,c.ordre desc limit 1", profil);
 }
 
 const nomJeu = (etat, sujet) => sujet === etat.bis ? "Sommet" : "Alpin";
@@ -204,11 +206,18 @@ async function vueJoueur(tx, etat, pause) {
   const { rows } = await tx.query("select d.debut,d.etat,exists(select from mpp_essai.disponibilites b " +
     "where b.jeu=$2 and b.debut=d.debut and b.etat<>'annulee' and b.competition is not distinct from d.competition " +
     "and d.jeu<>b.jeu and d.etat<>'annulee') as doublon from mpp_essai.disponibilites d " +
-    "where d.cycle=$1 and d.debut>(select instant from mpp_essai.horloge) order by d.debut", [c.id, c.candidat]);
+    "where d.cycle=$1 and d.debut>(select instant from mpp_essai.horloge) order by d.debut", [c.id, p.sujet]);
   const { rows: messages } = await tx.query("select phase,seuil,texte,emission from mpp_essai.mp_simules " +
     "where cycle=$1 order by emission desc,phase", [c.id]);
   const retour = await dernierRetour(tx, etat.profil);
+  const { restants } = await ligne(tx, "select count(*)::int as restants from mpp_essai.cycles " +
+    "where profil=$1 and phase='confirmation'", etat.profil);
+  // Référence locale liée à la révision du titulaire. Un double clic sur un
+  // dossier ne doit jamais confirmer la demande suivante à sa place.
+  let dossier = etat.references.findIndex(r => r.nature === "choix" && r.id === c.id && r.version === p.version);
+  if (dossier < 0) dossier = etat.references.push({ nature: "choix", id: c.id, version: p.version }) - 1;
   vue.changement = { phase: c.phase, minutes: c.minutes, tentative: c.tentative,
+    dossier: dossier + 1, restants,
     ancien: nomJeu(etat, c.ancien), cible: nomJeu(etat, autreJeu(etat, p)), retour,
     motif: c.motif, secondaireValide, autorise: droits.presence_personnelle, creneaux: rows, messages };
   return vue;
@@ -249,7 +258,7 @@ async function vueOfficier(tx, etat, pause, cle) {
     for (const d of rows) {
       if (!technique && grade >= Math.min(p.grade, p.wot, p.effectif ?? 11, d.grade_wot ?? 11)) continue;
       // Référence locale de l'écran. Les clés SQL restent dans le banc de tests.
-      const id = etat.references.findIndex(r => r.id === d.id && r.tentative === d.tentative);
+      const id = etat.references.findIndex(r => r.nature === d.nature && r.id === d.id && r.tentative === d.tentative);
       const index = id < 0 ? etat.references.push(d) - 1 : id;
       const fiche = { id: index + 1, type: d.nature, pseudo: nomJeu(etat, p.sujet), wot: p.wot, grade: p.grade };
       if (d.nature === "discord") fiche.alias = "alpin.test";
@@ -268,7 +277,9 @@ async function vueOfficier(tx, etat, pause, cle) {
 
 async function actionJoueur(tx, etat, m) {
   if (["valider", "refuser"].includes(m.action)) throw rejet(403);
-  verifierChamps(m, m.action === "proposer" ? "tentative" : "");
+  const changement = ["proposer", "reconfirmer", "conserver"].includes(m.action);
+  const champs = m.action === "proposer" ? "tentative" : "";
+  verifierChamps(m, changement && "dossier" in m ? champs + " dossier" : champs);
   const p = etat.profil ? await compte(tx, etat.profil) : null;
   if (m.action === "retour") {
     if (!p || (p.etat !== "suspendu" && (!etat.cle || p.dans_clan))) throw rejet(403);
@@ -306,9 +317,13 @@ async function actionJoueur(tx, etat, m) {
       if (!droits.secondaire) throw rejet(403);
       const preuve = await attester(tx, "secondaire", etat.bis, 9, etat.profil);
       await ligne(tx, "select mpp_essai.demander($1,$2)", etat.cle, preuve);
-    } else if (["proposer", "reconfirmer", "conserver"].includes(m.action)) {
+    } else if (changement) {
       const c = await cycle(tx, etat.profil);
       if (!c) throw rejet(409);
+      if (m.action === "proposer" && !await ligne(tx, "select 1 from mpp_essai.jeux where sujet=$1 " +
+        "and profil=$2 and not principal and dans_clan", autreJeu(etat, p), etat.profil)) throw rejet(403);
+      const ref = Number.isSafeInteger(m.dossier) && etat.references[m.dossier - 1];
+      if (!ref || ref.nature !== "choix" || ref.id !== c.id || ref.version !== p.version) throw rejet(409);
       if (m.action === "proposer") {
         if (!Number.isSafeInteger(m.tentative) || m.tentative !== c.tentative) throw rejet(409);
         await ligne(tx, "select mpp_essai.proposer($1,$2,$3,$4)", etat.cle, c.id, autreJeu(etat, p), m.tentative);
@@ -449,7 +464,9 @@ export async function creerRegistre({ avecAdministration = false } = {}) {
       if (!p?.dans_clan || p.etat !== "actif") return;
       await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
         "select $1, instant + make_interval(hours=>h) from mpp_essai.horloge cross join unnest(array[-1,72,96]) as t(h) " +
-        "on conflict do nothing", [p.sujet]);
+        "where not exists(select from mpp_essai.disponibilites d join mpp_essai.jeux j on j.sujet=d.jeu " +
+        "where j.profil=$2 and d.debut=instant+make_interval(hours=>h) and d.etat<>'annulee') " +
+        "on conflict do nothing", [p.sujet, copie.profil]);
       if (doublon) await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
         "select sujet,instant+interval '72 hours' from mpp_essai.horloge cross join mpp_essai.jeux " +
         "where profil=$1 and not principal and dans_clan on conflict do nothing", [copie.profil]);
