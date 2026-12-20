@@ -70,6 +70,7 @@ $corps$;
 
 \ir 05_reconfirmation.sql
 \ir 07_retours.sql
+\ir 09_competitions.sql
 
 -- Les changements après inscription sont distincts de la première décision.
 savepoint avant_grades;

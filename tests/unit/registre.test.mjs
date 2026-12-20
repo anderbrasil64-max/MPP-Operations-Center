@@ -41,6 +41,9 @@ test("le registre SQL isole les acteurs, les preuves et les essais de décision"
     const validation = await traiter(joueur, "reconnexion");
     assert.equal(validation.joueur.grade, 11);
     assert.equal(validation.secondaire, undefined);
+    assert.equal(validation.competition, undefined);
+    await traiter(joueur, "presence", { index: 0, choix: "Alpin", ancien: null, revision: 2 }, 403);
+    await traiter(joueur, "regles", { portee: "journee", ouverte: false, discord: false, revision: 2 }, 403);
     assert.equal(validation.joueur.alias, undefined);
     await traiter(joueur, "secondaire", {}, 403);
     await traiter(joueur, "lier", {}, 409);

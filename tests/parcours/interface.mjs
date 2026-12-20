@@ -143,10 +143,14 @@ function remplacement({ changement: c, joueur, grades }) {
   if (c.creneaux.length) {
     const libelles = { prevue: "À reconfirmer", confirmee: "Confirmée", annulee: "Annulée" };
     section.append(element("h2", "Présences futures · heure de Paris"));
-    for (const slot of c.creneaux) section.append(ligne(format.format(new Date(slot.debut)), libelles[slot.etat]));
+    for (const slot of c.creneaux) section.append(ligne(format.format(new Date(slot.debut)),
+      slot.doublon ? "Déjà inscrit sur le nouveau principal" : libelles[slot.etat]));
   }
   if (c.phase === "confirmation") {
-    if (c.autorise) section.append(bouton("Reconfirmer mes présences", () => envoyer({ action: "reconfirmer" }), "accent"));
+    if (c.autorise && c.creneaux.some(s => s.doublon)) {
+      section.append(element("p", "Les doublons de l’ancien compte seront annulés. Les autres créneaux futurs seront transférés."),
+        bouton("Garder mes inscriptions et confirmer le reste", () => envoyer({ action: "conserver" }), "accent"));
+    } else if (c.autorise) section.append(bouton("Reconfirmer mes présences", () => envoyer({ action: "reconfirmer" }), "accent"));
     else section.append(element("p", "Ce grade ne permet pas de confirmer des présences. Contacte un responsable."));
   }
   const historique = element("section", undefined, "panneau");
@@ -288,9 +292,93 @@ function file(vue) {
   main.append(zone);
 }
 
+function competition(c, ouverte) {
+  const section = element("details", undefined, "coupe");
+  section.open = ouverte;
+  const titre = element("summary", "Compétition · " + c.nom);
+  const corps = element("div", undefined, "contenu");
+  const portees = { competition: "Par compétition", journee: "Par journée", creneau: "Par créneau" };
+  const aide = c.portee === "competition" ? "pour toute la compétition" :
+    c.portee === "journee" ? "par journée, heure de Paris" : "par créneau";
+  corps.append(element("p", c.ouverte ? "Inscriptions ouvertes" : "Inscriptions closes", "repere"),
+    element("p", "Un seul compte de jeu " + aide + ". " +
+      (c.discord ? "Les liaisons Discord manquantes sont signalées aux responsables." : "Discord facultatif.")));
+  if (c.gestion) {
+    const regles = element("fieldset");
+    regles.append(element("legend", "Règles de la compétition"));
+    function cocher(nom, valeur) {
+      const label = element("label", nom, "role");
+      const choix = element("input");
+      choix.type = "checkbox";
+      choix.checked = valeur;
+      label.prepend(choix);
+      regles.append(label);
+      return choix;
+    }
+    const actif = cocher("Ouvrir les inscriptions", c.ouverte);
+    const discord = cocher("Discord obligatoire", c.discord);
+    const choix = element("label", "Choix du compte de jeu");
+    const champ = element("select");
+    for (const [valeur, texte] of Object.entries(portees)) champ.add(new Option(texte, valeur));
+    champ.value = c.portee;
+    choix.append(champ);
+    regles.append(choix, bouton("Enregistrer les règles", () => envoyer({ action: "regles", revision: c.revision,
+      ouverte: actif.checked, discord: discord.checked, portee: champ.value }, "Règles enregistrées.")));
+    corps.append(regles);
+  }
+  if (c.bloquee) corps.append(element("p", "Reconfirme tes disponibilités avant de modifier ton inscription."));
+  const grille = element("div", undefined, "grille");
+  const format = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "short",
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  corps.append(element("h2", "Créneaux · heure de Paris"));
+  c.places.forEach((s, index) => {
+    const carte = element("article");
+    const horaire = element("h3", format.format(new Date(s.debut)));
+    horaire.id = "date-" + index;
+    carte.setAttribute("aria-labelledby", horaire.id);
+    carte.append(horaire);
+    if (c.comptes.length) {
+      carte.append(element("strong", s.choix ? "Inscrit avec " + s.choix : "Pas d’inscription"));
+      if (!s.futur) carte.append(element("small", "Créneau commencé"));
+      else if (c.ouverte && !c.bloquee) {
+        const label = element("label", "Mon compte");
+        const compte = element("select");
+        compte.add(new Option("Aucune inscription", ""));
+        for (const j of c.comptes) compte.add(new Option(j.nom + (j.principal ? " · principal" : " · secondaire"), j.nom));
+        compte.value = s.choix || "";
+        label.append(compte);
+        const enregistrer = bouton("Enregistrer ma présence", () => envoyer({ action: "presence",
+          index, revision: c.revision, ancien: s.choix, choix: compte.value || null },
+        compte.value ? "Présence enregistrée." : "Inscription annulée."), "accent");
+        function verifier() {
+          enregistrer.disabled = compte.value === (s.choix || "");
+          enregistrer.textContent = s.choix && !compte.value ? "Annuler mon inscription" : "Enregistrer ma présence";
+        }
+        compte.addEventListener("change", verifier);
+        verifier();
+        carte.append(label, enregistrer);
+      }
+    }
+    if (s.presents) {
+      const attente = s.presents.filter(p => p.confirmer).length;
+      const nombre = s.presents.length - attente;
+      carte.append(element("p", nombre + (nombre > 1 ? " présents" : " présent") +
+        (attente ? " · " + attente + " à reconfirmer" : ""), "repere"));
+      for (const p of s.presents) carte.append(element("small", p.nom +
+        (p.confirmer ? " · à reconfirmer" : "") + (p.manque ? " · Discord à lier" : "")));
+    }
+    grille.append(carte);
+  });
+  corps.append(grille);
+  section.append(titre, corps);
+  main.append(section);
+}
+
 async function envoyer(message, confirmation = "") {
   if (enCours) return;
   enCours = true;
+  const coupeOuverte = Boolean(main.querySelector(".coupe[open]"));
+  const actionCoupe = ["presence", "regles"].includes(message.action);
   main.inert = true;
   main.setAttribute("aria-busy", "true");
   avis.textContent = "";
@@ -300,11 +388,12 @@ async function envoyer(message, confirmation = "") {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message)
     });
     const vue = await reponse.json();
-    main.replaceChildren();
     if (!reponse.ok) {
+      if (!actionCoupe || reponse.status !== 409) main.replaceChildren();
       erreur.textContent = vue.erreur;
       return;
     }
+    main.replaceChildren();
     document.title = (vue.revue ? "Guide" : vue.joueur?.pseudo || "MPP") + " · Simulation MPP";
     if (vue.pause) {
       blocCompte("Simulation en pause", "Les modifications sont suspendues. Actualise à la reprise.");
@@ -320,6 +409,7 @@ async function envoyer(message, confirmation = "") {
       if (vue.secondaire) compteSecondaire(vue.secondaire);
     }
     if (!vue.pause && vue.demandes) file(vue);
+    if (!vue.pause && vue.competition) competition(vue.competition, coupeOuverte);
     avis.textContent = confirmation;
   } catch {
     main.replaceChildren();
@@ -328,7 +418,9 @@ async function envoyer(message, confirmation = "") {
     main.inert = false;
     main.setAttribute("aria-busy", "false");
     enCours = false;
-    const cible = erreur.textContent ? erreur : main.querySelector(confirmation ? ".file h1, .file h2" : "h1");
+    const cible = erreur.textContent ? erreur : actionCoupe ?
+      main.querySelector(message.action === "presence" ? "#date-" + message.index : ".coupe summary") :
+      main.querySelector(confirmation ? ".file h1, .file h2" : "h1");
     if (cible) {
       cible.tabIndex = -1;
       cible.focus();

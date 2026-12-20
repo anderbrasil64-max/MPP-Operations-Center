@@ -61,7 +61,8 @@ test("WoT, validation, secondaire, principal et présences sur le modèle SQL pr
     await cliquer(page, "Actualiser");
     await texte(page, "Secondaire validé. Tes droits restent ceux de ton principal.");
 
-    await essai.depart();
+    const doublon = projet.project.name === "mobile-chromium";
+    await essai.depart(doublon);
     await reconnecter(page);
     await titre(page, "Remplacer mon principal");
     await texte(page, "48 h");
@@ -88,7 +89,8 @@ test("WoT, validation, secondaire, principal et présences sur le modèle SQL pr
     await texte(page, "Sommet");
     await texte(page, "Soldat");
     await texte(page, "24 h");
-    await expect(page.getByText("À reconfirmer", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("À reconfirmer", { exact: true })).toHaveCount(doublon ? 1 : 2);
+    if (doublon) await texte(page, "Déjà inscrit sur le nouveau principal");
     await essai.avancer(12, true);
     await cliquer(page, "Actualiser");
     await titre(page, "Simulation en pause");
@@ -112,10 +114,12 @@ test("WoT, validation, secondaire, principal et présences sur le modèle SQL pr
       expect((await essai.joueur.traiter({ action: "reconfirmer" })).status).toBe(409);
     } else {
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("button", { name: "Reconfirmer mes présences" })).toBeFocused();
+      const nom = doublon ? "Garder mes inscriptions et confirmer le reste" : "Reconfirmer mes présences";
+      await expect(page.getByRole("button", { name: nom })).toBeFocused();
       await page.keyboard.press("Enter");
       await titre(page, "Changement terminé");
-      await expect(page.getByText("Confirmée", { exact: true })).toHaveCount(2);
+      await expect(page.getByText("Confirmée", { exact: true })).toHaveCount(doublon ? 1 : 2);
+      if (doublon) await texte(page, "Annulée");
     }
     await verifier(page);
   } finally {

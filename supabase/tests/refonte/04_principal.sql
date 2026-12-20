@@ -63,11 +63,13 @@ create table mpp_essai.examens (
 
 create table mpp_essai.disponibilites (
   jeu uuid not null references mpp_essai.jeux,
+  competition uuid, -- clé étrangère ajoutée par le modèle des compétitions
   debut timestamptz not null,
   cycle uuid references mpp_essai.cycles,
   etat text not null default 'prevue' check(etat in ('prevue','confirmee','annulee')),
-  primary key(jeu,debut)
+  id bigint generated always as identity primary key
 );
+create unique index occupation on mpp_essai.disponibilites(jeu,debut) where etat<>'annulee';
 -- Les messages sont des observations de test. Aucune adresse Discord n'est copiée.
 create table mpp_essai.mp_simules (
   cycle uuid references mpp_essai.cycles,
@@ -268,7 +270,7 @@ begin
 end;
 $f$;
 
-create function mpp_essai.reconfirmer(p_session bytea,p_cycle uuid)
+create function mpp_essai.reconfirmer(p_session bytea,p_cycle uuid,p_conserver boolean default false)
 returns integer language plpgsql security invoker set search_path=''
 as $f$
 declare
@@ -287,7 +289,15 @@ begin
     where sujet=c.candidat and profil=a.profil and principal and dans_clan) then
     raise exception 'Confirmation indisponible' using errcode='P7202';
   end if;
-  -- Un conflit avec le planning du secondaire laisse tout le lot inchangé.
+  -- En cas de doublon historique, le joueur peut explicitement conserver
+  -- son choix sur le nouveau principal. Une autre compétition reste bloquante.
+  if p_conserver then
+    update mpp_essai.disponibilites d set etat='annulee'
+      where d.cycle=c.id and d.jeu=c.ancien and d.debut>h.instant and d.etat<>'annulee'
+      and exists(select from mpp_essai.disponibilites b where b.jeu=c.candidat and b.debut=d.debut
+        and b.etat<>'annulee' and b.competition is not distinct from d.competition);
+  end if;
+  -- Sans choix explicite, un conflit laisse tout le lot inchangé.
   update mpp_essai.disponibilites set jeu=c.candidat,etat='confirmee'
     where cycle=c.id and jeu=c.ancien and debut>h.instant and etat<>'annulee';
   get diagnostics nombre=row_count;

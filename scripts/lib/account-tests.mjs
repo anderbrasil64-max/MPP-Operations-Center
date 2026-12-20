@@ -7,6 +7,7 @@ export const fichiersComptes = Object.freeze([
   "supabase/tests/refonte/01_comptes.sql",
   "supabase/tests/refonte/04_principal.sql",
   "supabase/tests/refonte/06_reprise.sql",
+  "supabase/tests/refonte/08_competitions.sql",
   "supabase/tests/refonte/02_scenarios.sql",
   "supabase/tests/refonte/03_concurrence.sql"
 ]);
@@ -108,6 +109,13 @@ export async function verifierComptes(database, sqlFile, runPsql) {
     "and (select membres=5 and lies=2 and presences=5 from mpp_essai.statistiques);"
   ].join("\n"));
   assert.equal(final, "t", "Une seule décision effective par demande et par profil");
+
+  await testerCourse(database, query, { nom: "presence", annuler: true, attendu: "validee" });
+  assert.equal(await query("select count(*)=1 from mpp_essai.disponibilites;"), "t");
+  await query("update mpp_essai.disponibilites set etat='annulee';");
+  await testerCourse(database, query, { nom: "presence", annuler: false, attendu: "deja_traitee" });
+  assert.equal(await query("select count(*)=1 from mpp_essai.disponibilites where etat='prevue';"), "t");
+  console.info("[database] MPP-COMPETITIONS PASS concurrence après validation ou rollback");
 
   await testerCourse(database, query, { nom: "rappel", annuler: false, attendu: "validee" });
   const messages = await query([

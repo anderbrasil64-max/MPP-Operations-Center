@@ -1,7 +1,6 @@
 -- Inclus dans la transaction de 02_scenarios pour réutiliser exclusivement
 -- les identités fictives de cette connexion. Aucun appel de service.
 \set ON_ERROR_STOP on
-savepoint avant_remplacement;
 do $controle$
 begin
   if current_database() !~ '^mpp_comptes_[0-9]+_[0-9a-f]{10}$'
@@ -41,6 +40,7 @@ begin
 end;
 $f$;
 
+savepoint avant_remplacement;
 savepoint donnees_fictives;
 do $parcours$
 declare

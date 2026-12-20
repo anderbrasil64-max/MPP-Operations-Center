@@ -16,6 +16,10 @@ begin
      or exists (select from mpp_essai.sessions)
      or exists (select from mpp_essai.liaisons)
      or exists (select from mpp_essai.preuves)
+     or exists (select from mpp_essai.retours)
+     or exists (select from mpp_essai.competitions)
+     or exists (select from mpp_essai.creneaux)
+     or exists (select from mpp_essai.disponibilites)
      or not exists (select from mpp_essai.administration where active)
      or has_schema_privilege('anon','mpp_essai','USAGE')
      or has_table_privilege('authenticated','mpp_essai.profils','SELECT,INSERT') then
@@ -52,6 +56,11 @@ begin
   insert into mpp_essai.preuves(nature,grade_wot,sujet)
     values ('compte',7,gen_random_uuid()) returning id into preuve;
   perform mpp_essai.inscrire(preuve);
+  -- Calendrier commun aux deux connexions. Les deux écritures sont
+  -- réalisées pour la même personne à partir du même écran initial.
+  insert into mpp_essai.competitions(nom,ouverte) values('Coupe de test',true) returning id into preuve;
+  insert into mpp_essai.creneaux(competition,debut)
+    select preuve,instant + interval '72 hours' from mpp_essai.horloge;
 end;
 $preparer$;
 
@@ -63,7 +72,21 @@ as $corps$
 declare
   session_test bytea:=extensions.gen_random_bytes(32);
   cible uuid;
+  calendrier uuid;
+  horaire timestamptz;
 begin
+  if p_cas='presence' then
+    select competition,debut into strict calendrier,horaire from mpp_essai.creneaux;
+    select sujet into strict cible from mpp_essai.jeux where grade_wot=10 and principal;
+    insert into mpp_essai.sessions(empreinte,profil,revision,expire_a)
+      select sha256(session_test),id,revision,clock_timestamp()+interval '5 minutes'
+      from mpp_essai.profils where grade=10 and etat='actif';
+    begin
+      perform mpp_essai.repondre(session_test,calendrier,1,horaire,null,cible);
+      return 'validee';
+    exception when sqlstate 'P7302' then return 'deja_traitee';
+    end;
+  end if;
   if p_cas='rappel' then
     -- Après les décisions précédentes, deux consommateurs reçoivent le
     -- même départ et la même échéance. Le deuxième attend le premier.

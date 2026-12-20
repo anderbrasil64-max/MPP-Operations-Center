@@ -19,7 +19,7 @@ export async function baseJetable() {
   }
   const db = await PGlite.create({ database, loadDataDir, extensions: { pgcrypto } });
   try {
-    const fichiers = await Promise.all(["01_comptes", "04_principal", "06_reprise"].map(nom =>
+    const fichiers = await Promise.all(["01_comptes", "04_principal", "06_reprise", "08_competitions"].map(nom =>
       readFile("supabase/tests/refonte/" + nom + ".sql", "utf8")));
     // Jeu de données minimal pour l'interface. Le runner natif vérifie
     // séparément les mêmes fichiers après la reconstruction de la phase 06.
@@ -72,6 +72,14 @@ function verifierChamps(message, champs = "") {
 
 function erreur(e) {
   const code = e.code;
+  const conseil = {
+    P7203: "Un créneau est déjà occupé. Vérifie le planning du nouveau principal avant de continuer.",
+    P7301: "Un seul compte est autorisé pour cette période. Modifie les autres créneaux avant de changer de compte.",
+    P7302: "La compétition ou ton choix a changé. Actualise les inscriptions.",
+    P7303: "Reconfirme tes présences avant de modifier ce créneau.",
+    P7304: "Tu as déjà un autre engagement à cette heure."
+  }[code];
+  if (conseil) return { status: 409, body: { erreur: conseil } };
   const status = e.status || (code === "42501" ? 403 : code === "P7101" ? 401 :
     code === "22023" ? 400 : /^P7/.test(code) ? 409 : 500);
   const texte = new Map([
@@ -99,6 +107,64 @@ async function cycle(tx, profil) {
 
 const nomJeu = (etat, sujet) => sujet === etat.bis ? "Sommet" : "Alpin";
 const autreJeu = (etat, p) => p.sujet === etat.bis ? etat.jeu : etat.bis;
+const aliasJeu = (etat, id) => id === etat.guide ? "Guide" : nomJeu(etat, id);
+
+// Les index sont propres au calendrier fixe de cette démonstration.
+// Les identifiants SQL et la session restent du côté du simulateur.
+async function calendrier(tx, etat) {
+  return (await tx.query("select debut,debut>instant as futur from mpp_essai.creneaux " +
+    "cross join mpp_essai.horloge where competition=$1 order by debut", [etat.coupe])).rows;
+}
+
+async function competition(tx, etat, cle) {
+  const { profil } = await ligne(tx, "select profil from mpp_essai.identifier($1)", cle);
+  const { droits } = await ligne(tx, "select mpp_essai.droits($1) droits", cle);
+  if (!droits.competitions && !droits.presence_personnelle) return undefined;
+  const evenement = await ligne(tx, "select nom,revision,ouverte,discord,portee from mpp_essai.competitions where id=$1", etat.coupe);
+  const { rows: jeux } = await tx.query("select sujet,principal from mpp_essai.jeux " +
+    "where profil=$1 and dans_clan order by principal desc", [profil]);
+  const { rows: choix } = await tx.query("select d.jeu,d.debut from mpp_essai.disponibilites d " +
+    "join mpp_essai.jeux j on j.sujet=d.jeu where d.competition=$1 and j.profil=$2 and d.etat<>'annulee'", [etat.coupe, profil]);
+  const liste = droits.presences_generales ? (await tx.query("select * from mpp_essai.feuille($1,$2)", [cle, etat.coupe])).rows : [];
+  const dates = await calendrier(tx, etat);
+  const c = profil && await cycle(tx, profil);
+  const places = dates.map(({ debut, futur }) => {
+    const memeDate = d => d.debut.getTime() === debut.getTime();
+    const id = choix.find(memeDate)?.jeu;
+    const place = { debut, futur, choix: id ? aliasJeu(etat, id) : null };
+    if (droits.presences_generales) place.presents = liste.filter(memeDate).map(p => ({
+      nom: aliasJeu(etat, p.jeu), manque: p.discord_manquant, confirmer: p.a_confirmer
+    }));
+    return place;
+  });
+  return { ...evenement, gestion: droits.competitions, places, bloquee: c?.phase === "confirmation",
+    comptes: jeux.map(j => ({ nom: aliasJeu(etat, j.sujet), principal: j.principal })) };
+}
+
+async function modifierCompetition(tx, etat, cle, m) {
+  if (!cle) throw rejet(403);
+  if (!Number.isSafeInteger(m.revision) || m.revision < 1 || m.revision > 2147483647) throw rejet(400);
+  if (m.action === "regles") {
+    verifierChamps(m, "revision ouverte discord portee");
+    if (typeof m.ouverte !== "boolean" || typeof m.discord !== "boolean" ||
+        !["competition", "journee", "creneau"].includes(m.portee)) throw rejet(400);
+    await ligne(tx, "select mpp_essai.regler_competition($1,$2,$3,$4,$5,$6)",
+      cle, etat.coupe, m.revision, m.ouverte, m.discord, m.portee);
+    return;
+  }
+  verifierChamps(m, "revision index ancien choix");
+  const slot = Number.isSafeInteger(m.index) && (await calendrier(tx, etat))[m.index];
+  if (!slot) throw rejet(400);
+  function sujet(nom) {
+    if (nom === null) return null;
+    if (nom === "Guide") return etat.guide;
+    if (nom === "Alpin") return etat.jeu;
+    if (nom === "Sommet") return etat.bis;
+    throw rejet(400);
+  }
+  await ligne(tx, "select mpp_essai.repondre($1,$2,$3,$4,$5,$6)", cle, etat.coupe, m.revision,
+    slot.debut, sujet(m.ancien), sujet(m.choix));
+}
 async function dernierRetour(tx, profil) {
   return ligne(tx, "select etat,motif from mpp_essai.retours where profil=$1 order by ordre desc limit 1", profil);
 }
@@ -129,13 +195,15 @@ async function vueJoueur(tx, etat, pause) {
     discord: p.discord_lie ? "valide" : etat.discord ? "preuve" :
       discord?.etat === "refusee" ? "refus" : discord?.etat || "nouveau", motif: discord?.motif };
   if (joueur.discord !== "nouveau") joueur.alias = "alpin.test";
-  const vue = { pause, grades, joueur };
+  const vue = { pause, grades, joueur, competition: await competition(tx, etat, etat.cle) };
   if (!c) {
     if (droits.secondaire) vue.secondaire = { statut: secondaire?.etat || "nouveau", motif: secondaire?.motif };
     return vue;
   }
-  const { rows } = await tx.query("select debut,etat from mpp_essai.disponibilites " +
-    "where cycle=$1 and debut>(select instant from mpp_essai.horloge) order by debut", [c.id]);
+  const { rows } = await tx.query("select d.debut,d.etat,exists(select from mpp_essai.disponibilites b " +
+    "where b.jeu=$2 and b.debut=d.debut and b.etat<>'annulee' and b.competition is not distinct from d.competition " +
+    "and d.jeu<>b.jeu and d.etat<>'annulee') as doublon from mpp_essai.disponibilites d " +
+    "where d.cycle=$1 and d.debut>(select instant from mpp_essai.horloge) order by d.debut", [c.id, c.candidat]);
   const { rows: messages } = await tx.query("select phase,seuil,texte,emission from mpp_essai.mp_simules " +
     "where cycle=$1 order by emission desc,phase", [c.id]);
   const retour = await dernierRetour(tx, etat.profil);
@@ -178,7 +246,8 @@ async function vueOfficier(tx, etat, pause) {
       dossiers.push(fiche);
     }
   }
-  return { pause, grades, revue: true, demandes: dossiers, stats: [membres, presences, lies] };
+  return { pause, grades, revue: true, demandes: dossiers, stats: [membres, presences, lies],
+    competition: await competition(tx, etat, etat.chef) };
 }
 
 async function actionJoueur(tx, etat, m) {
@@ -220,14 +289,14 @@ async function actionJoueur(tx, etat, m) {
       if (!droits.secondaire) throw rejet(403);
       const preuve = await attester(tx, "secondaire", etat.bis, 9, etat.profil);
       await ligne(tx, "select mpp_essai.demander($1,$2)", etat.cle, preuve);
-    } else if (m.action === "proposer" || m.action === "reconfirmer") {
+    } else if (["proposer", "reconfirmer", "conserver"].includes(m.action)) {
       const c = await cycle(tx, etat.profil);
       if (!c) throw rejet(409);
       if (m.action === "proposer") {
         if (!Number.isSafeInteger(m.tentative) || m.tentative !== c.tentative) throw rejet(409);
         await ligne(tx, "select mpp_essai.proposer($1,$2,$3,$4)", etat.cle, c.id, autreJeu(etat, p), m.tentative);
       } else {
-        await ligne(tx, "select mpp_essai.reconfirmer($1,$2)", etat.cle, c.id);
+        await ligne(tx, "select mpp_essai.reconfirmer($1,$2,$3)", etat.cle, c.id, m.action === "conserver");
       }
     } else throw rejet(403);
   }
@@ -265,11 +334,18 @@ export async function creerRegistre() {
       // 10 h à Paris. Les deux seuils de reconfirmation seront hors silence.
       await tx.query("select mpp_essai.avancer(instant+interval '2 hours') from mpp_essai.horloge");
       const admin = await ouvrir(tx, null);
-      const preuve = await attester(tx, "compte", randomUUID(), 3);
+      etat.guide = randomUUID();
+      const preuve = await attester(tx, "compte", etat.guide, 3);
       const { demande, profil } = await inscrire(tx, preuve);
       await ligne(tx, "select mpp_essai.decider($1,$2,true)", admin, demande);
       await tx.query("update mpp_essai.sessions set revoquee=true where technique");
-      return ouvrir(tx, profil);
+      const chef = await ouvrir(tx, profil);
+      const { id } = await ligne(tx, "select mpp_essai.creer_competition($1,'Coupe alpine'," +
+        "array[instant+interval '106 hours',instant+interval '107 hours',instant+interval '130 hours']) id " +
+        "from mpp_essai.horloge", chef);
+      etat.coupe = id;
+      await ligne(tx, "select mpp_essai.regler_competition($1,$2,1,true,true,'competition')", chef, id);
+      return chef;
     });
   } catch {
     await db.close();
@@ -298,6 +374,9 @@ export async function creerRegistre() {
           const { pause } = await ligne(tx, "select pause from mpp_essai.horloge");
           if (m.action === "lire") verifierChamps(m);
           else if (pause) throw rejet(409);
+          else if (m.action === "regles" || m.action === "presence") {
+            await modifierCompetition(tx, copie, officier ? copie.chef : copie.cle, m);
+          }
           else if (officier) await actionOfficier(tx, copie, m);
           else await actionJoueur(tx, copie, m);
           const vue = officier ? vueOfficier : vueJoueur;
@@ -312,12 +391,15 @@ export async function creerRegistre() {
   return {
     joueur: onglet(false), officier: onglet(true),
     // Commandes du banc uniquement. Aucun message navigateur ne pilote l'horloge.
-    depart: () => executer(async (tx, copie) => {
+    depart: (doublon = false) => executer(async (tx, copie) => {
       const p = await compte(tx, copie.profil);
       if (!p?.dans_clan || p.etat !== "actif") return;
       await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
         "select $1, instant + make_interval(hours=>h) from mpp_essai.horloge cross join unnest(array[-1,72,96]) as t(h) " +
         "on conflict do nothing", [p.sujet]);
+      if (doublon) await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
+        "select sujet,instant+interval '72 hours' from mpp_essai.horloge cross join mpp_essai.jeux " +
+        "where profil=$1 and not principal and dans_clan on conflict do nothing", [copie.profil]);
       await ligne(tx, "select mpp_essai.depart($1)", p.sujet);
       copie.cle = null;
     }),

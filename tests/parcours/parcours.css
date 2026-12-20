@@ -80,3 +80,20 @@ h1:focus-visible, h2:focus-visible { outline: none; text-decoration: underline #
   .historique article { grid-template-columns: 1fr }
   .resume .ligne { padding: .6rem .8rem }
 }
+.coupe { min-width: 0; border-radius: 1rem; border: 1px solid #536375; background: #191e23 }
+.coupe summary {
+  border-radius: 1rem; font-size: 1.15rem; font-weight: 720; padding: 1.3rem; cursor: pointer;
+  color: #fff; background: linear-gradient(85deg,#171d23 12%,#171d23ba), url(./alpes.jpg) center 40%/cover;
+}
+.coupe summary::marker { color: #ffad73 }
+.coupe .contenu { display: grid; padding: clamp(.85rem,3vw,2rem); gap: 1rem }
+.coupe h2 { font-size: 1.35rem }
+.coupe fieldset, .coupe .grille {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr));
+  min-width: 0; gap: 1rem;
+}
+.coupe fieldset { margin: 0; border: 1px solid #536375; border-radius: .65rem; padding: 1rem; align-items: end }
+.coupe legend { color: #ffad73; font-weight: 650; padding-inline: .5rem }
+.coupe .role { min-height: 46px; gap: .35rem; cursor: pointer }
+.coupe button:disabled { background: #36414c; color: #ced7e1; border-color: #536375; cursor: default; text-decoration: none }
+.coupe button:disabled:hover { border-color: #536375 }
