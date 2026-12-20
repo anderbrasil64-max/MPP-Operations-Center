@@ -1,4 +1,4 @@
-// Démonstration Node uniquement. Deux acteurs fictifs, aucune connexion
+// Démonstration Node uniquement. Acteurs fictifs, aucune connexion
 // sortante. Toutes les décisions sont exécutées par les fonctions SQL du lot.
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -19,7 +19,8 @@ export async function baseJetable() {
   }
   const db = await PGlite.create({ database, loadDataDir, extensions: { pgcrypto } });
   try {
-    const fichiers = await Promise.all(["01_comptes", "04_principal", "06_reprise", "08_competitions"].map(nom =>
+    const modeles = ["01_comptes", "04_principal", "06_reprise", "08_competitions", "10_reglages"];
+    const fichiers = await Promise.all(modeles.map(nom =>
       readFile("supabase/tests/refonte/" + nom + ".sql", "utf8")));
     // Jeu de données minimal pour l'interface. Le runner natif vérifie
     // séparément les mêmes fichiers après la reconstruction de la phase 06.
@@ -91,7 +92,7 @@ function erreur(e) {
 }
 
 async function compte(tx, profil) {
-  return ligne(tx, "select p.etat,p.grade,j.grade_wot as wot,j.dans_clan,j.sujet," +
+  return ligne(tx, "select p.etat,p.grade,p.revision::integer as version,j.grade_wot as wot,j.dans_clan,j.sujet," +
     "e.grade as effectif,e.strateur,e.discord_lie from mpp_essai.profils p " +
     "join mpp_essai.jeux j on j.profil=p.id and j.principal " +
     "left join mpp_essai.effectif e on e.id=p.id where p.id=$1", profil);
@@ -179,7 +180,7 @@ async function vueJoueur(tx, etat, pause) {
   const dernier = async nature => ligne(tx, "select etat,motif from mpp_essai.demandes " +
     "where profil=$1 and nature=$2 order by creee_a desc limit 1", etat.profil, nature);
   if (!actif) {
-    return { pause, grades, joueur: { pseudo: "Alpin", wot: 4, grade: 11,
+    return { pause, grades, joueur: { pseudo: "Alpin", wot: etat.rang, grade: 11,
       compte: etat.preuve ? "preuve" : p?.etat === "refuse" ? "refus" : p?.etat || "nouveau",
       motif: (await dernier("compte"))?.motif } };
   }
@@ -213,13 +214,27 @@ async function vueJoueur(tx, etat, pause) {
   return vue;
 }
 
-async function vueOfficier(tx, etat, pause) {
-  const { grade, profil } = await ligne(tx, "select grade,profil from mpp_essai.identifier($1)", etat.chef);
-  if (!profil || grade > 3 || profil === etat.profil) throw rejet(403);
+async function vueOfficier(tx, etat, pause, cle) {
+  const { grade, profil, technique } = await ligne(tx, "select * from mpp_essai.identifier($1)", cle);
+  if (!technique && (!profil || grade > 3 || profil === etat.profil)) throw rejet(403);
   const { membres, presences, lies } = await ligne(tx, "select * from mpp_essai.statistiques");
   const dossiers = [];
+  const gestion = {};
+  if (technique) {
+    gestion.delais = await ligne(tx, "select version_regles,heures_confirmation,heures_remplacement,jours_conservation," +
+      "geler,silence,rappels from mpp_essai.horloge");
+  }
   if (etat.profil) {
     const p = await compte(tx, etat.profil);
+    if (p.etat === "actif" && p.dans_clan && (technique ||
+        (grade < p.wot && grade < p.effectif && p.wot < p.effectif))) {
+      gestion.membre = { pseudo: nomJeu(etat, p.sujet), version: p.version, wot: p.wot, effectif: p.effectif };
+    }
+    if (technique && p.etat === "suspendu") {
+      const suivi = await ligne(tx, "select reexaminer_le,a_revoir from mpp_essai.conservation($1) where profil=$2",
+        cle, etat.profil);
+      gestion.suivi = { ...suivi, pseudo: nomJeu(etat, p.sujet) };
+    }
     const { rows } = await tx.query("select d.id,d.nature,pr.grade_wot from mpp_essai.demandes d " +
       "join mpp_essai.preuves pr on pr.id=d.preuve where d.profil=$1 and d.etat='attente'", [etat.profil]);
     const c = await cycle(tx, etat.profil);
@@ -232,13 +247,14 @@ async function vueOfficier(tx, etat, pause) {
       rows.push({ id: c.id, tentative: c.tentative, nature: "principal", grade_wot: bis.grade_wot });
     }
     for (const d of rows) {
-      if (grade >= Math.min(p.grade, p.wot, p.effectif ?? 11, d.grade_wot ?? 11)) continue;
+      if (!technique && grade >= Math.min(p.grade, p.wot, p.effectif ?? 11, d.grade_wot ?? 11)) continue;
       // Référence locale de l'écran. Les clés SQL restent dans le banc de tests.
       const id = etat.references.findIndex(r => r.id === d.id && r.tentative === d.tentative);
       const index = id < 0 ? etat.references.push(d) - 1 : id;
       const fiche = { id: index + 1, type: d.nature, pseudo: nomJeu(etat, p.sujet), wot: p.wot, grade: p.grade };
       if (d.nature === "discord") fiche.alias = "alpin.test";
       if (["secondaire", "principal", "retour"].includes(d.nature)) {
+        fiche.heures = (await ligne(tx, "select heures_confirmation from mpp_essai.horloge")).heures_confirmation;
         fiche.candidat = nomJeu(etat, d.sujet ?? autreJeu(etat, p));
         fiche.reactivation = d.nature === "retour" && d.sujet === p.sujet;
         fiche.rangCandidat = d.grade_wot;
@@ -246,8 +262,8 @@ async function vueOfficier(tx, etat, pause) {
       dossiers.push(fiche);
     }
   }
-  return { pause, grades, revue: true, demandes: dossiers, stats: [membres, presences, lies],
-    competition: await competition(tx, etat, etat.chef) };
+  return { pause, grades, revue: true, demandes: dossiers, stats: [membres, presences, lies], ...gestion,
+    ...(technique ? { technique: true } : {}), competition: await competition(tx, etat, cle) };
 }
 
 async function actionJoueur(tx, etat, m) {
@@ -260,11 +276,12 @@ async function actionJoueur(tx, etat, m) {
     // Deux preuves émises par le simulateur, aucune identité saisie dans la page.
     const cible = p.dans_clan ? p.sujet : autreJeu(etat, p);
     const titulaire = await attester(tx, "titulaire", p.sujet, p.wot, etat.profil);
-    const preuve = await attester(tx, "retour", cible, cible === etat.bis ? 9 : 4, etat.profil);
+    const rang = cible === p.sujet ? p.wot : cible === etat.bis ? 9 : etat.rang;
+    const preuve = await attester(tx, "retour", cible, rang, etat.profil);
     await ligne(tx, "select mpp_essai.demander_retour($1,$2)", titulaire, preuve);
   } else if (m.action === "wot") {
     if (etat.preuve || (p && p.etat !== "refuse")) throw rejet(409);
-    etat.preuve = await attester(tx, "compte", etat.jeu, 4);
+    etat.preuve = await attester(tx, "compte", etat.jeu, etat.rang);
   } else if (m.action === "inscrire") {
     if (!etat.preuve) throw rejet(409);
     etat.profil = (await inscrire(tx, etat.preuve)).profil;
@@ -302,10 +319,42 @@ async function actionJoueur(tx, etat, m) {
   }
 }
 
-async function actionOfficier(tx, etat, m) {
+async function actionOfficier(tx, etat, m, cle) {
+  if (m.action === "delais") {
+    verifierChamps(m, "version changement confirmation conservation geler silence rappels");
+    if (![m.version, m.changement, m.confirmation, m.conservation].every(v => Number.isSafeInteger(v) && v > 0 && v <= 2147483647)
+      || typeof m.geler !== "boolean" || typeof m.silence !== "boolean" || !Array.isArray(m.rappels)
+      || m.rappels.length > 4 || m.rappels.some(v => ![24, 4, 12, 2].includes(v))) throw rejet(400);
+    await ligne(tx, "select mpp_essai.regler_delais($1,$2,$3,$4,$5,$6,$7,$8)",
+      cle, m.version, m.changement, m.confirmation, m.conservation, m.geler, m.silence, m.rappels);
+    return;
+  }
+  if (m.action === "grade" || m.action === "suspension") {
+    const { technique } = await ligne(tx, "select technique from mpp_essai.identifier($1)", cle);
+    if (!technique && (m.action !== "grade" || m.nature !== "promotion")) throw rejet(403);
+    if (!etat.profil) throw rejet(403);
+    const p = await compte(tx, etat.profil);
+    if (m.version !== p.version || m.wot !== p.wot || m.effectif !== p.effectif || !p.dans_clan) throw rejet(409);
+    if (m.action === "suspension") {
+      verifierChamps(m, "version wot effectif");
+      await ligne(tx, "select mpp_essai.suspendre($1,$2)", cle, etat.profil);
+    } else {
+      verifierChamps(m, "version wot effectif nature grade motif jours strateur");
+      if (!["promotion", "retrait", "temporaire", "permanente"].includes(m.nature) ||
+        (m.nature === "retrait" ? m.grade !== null : !Number.isInteger(m.grade) || m.grade < 1 || m.grade > 11) ||
+        (m.nature === "temporaire" ? !Number.isInteger(m.jours) || m.jours < 1 || m.jours > 3650 : m.jours !== null) ||
+        typeof m.motif !== "string" || !m.motif.trim() || m.motif.length > 300 || typeof m.strateur !== "boolean") throw rejet(400);
+      await ligne(tx, "select mpp_essai.statuer_grade($1,$2,$3,$4,$5,$6,$7," +
+        "clock_timestamp()+make_interval(days=>$8),$9)", cle, etat.profil, m.version, m.wot, m.nature, m.grade,
+        m.motif, m.jours, m.strateur);
+    }
+    etat.cle = null;
+    etat.discord = null;
+    return;
+  }
   if (!["valider", "refuser"].includes(m.action)) throw rejet(403);
   const accepter = m.action === "valider";
-  const vue = await vueOfficier(tx, etat, false);
+  const vue = await vueOfficier(tx, etat, false, cle);
   if (!vue.demandes.some(d => d.id === m.id)) throw rejet(409);
   const d = etat.references[m.id - 1];
   const grade = accepter && d.nature === "compte";
@@ -314,21 +363,21 @@ async function actionOfficier(tx, etat, m) {
   if (grade && (!Number.isInteger(m.grade) || m.grade < 1 || m.grade > 11 ||
       typeof m.strateur !== "boolean")) throw rejet(400);
   if (d.nature === "retour") {
-    await ligne(tx, "select mpp_essai.decider_retour($1,$2,$3,$4)", etat.chef, d.id, accepter, m.motif ?? null);
+    await ligne(tx, "select mpp_essai.decider_retour($1,$2,$3,$4)", cle, d.id, accepter, m.motif ?? null);
     if (accepter) etat.cle = null;
   } else if (d.nature === "principal") {
     await ligne(tx, "select mpp_essai.trancher($1,$2,$3,$4,$5)",
-      etat.chef, d.id, d.tentative, accepter, m.motif ?? null);
+      cle, d.id, d.tentative, accepter, m.motif ?? null);
     if (accepter) etat.cle = null;
   } else {
     await ligne(tx, "select mpp_essai.decider($1,$2,$3,$4,$5,$6)",
-      etat.chef, d.id, accepter, m.grade ?? null, m.strateur ?? false, m.motif ?? null);
+      cle, d.id, accepter, m.grade ?? null, m.strateur ?? false, m.motif ?? null);
   }
 }
 
-export async function creerRegistre() {
+export async function creerRegistre({ avecAdministration = false } = {}) {
   const db = await baseJetable();
-  let etat = { jeu: randomUUID(), bis: randomUUID(), alias: randomUUID(), references: [] };
+  let etat = { jeu: randomUUID(), bis: randomUUID(), alias: randomUUID(), references: [], rang: 4 };
   try {
     etat.chef = await db.transaction(async tx => {
       // 10 h à Paris. Les deux seuils de reconfirmation seront hors silence.
@@ -339,6 +388,7 @@ export async function creerRegistre() {
       const { demande, profil } = await inscrire(tx, preuve);
       await ligne(tx, "select mpp_essai.decider($1,$2,true)", admin, demande);
       await tx.query("update mpp_essai.sessions set revoquee=true where technique");
+      if (avecAdministration) etat.direction = await ouvrir(tx, null);
       const chef = await ouvrir(tx, profil);
       const { id } = await ligne(tx, "select mpp_essai.creer_competition($1,'Coupe alpine'," +
         "array[instant+interval '106 hours',instant+interval '107 hours',instant+interval '130 hours']) id " +
@@ -366,21 +416,23 @@ export async function creerRegistre() {
     return travail;
   }
 
-  function onglet(officier) {
+  function onglet(role) {
+    const officier = role !== "cle";
     return { async traiter(m) {
       try {
         if (!m || typeof m !== "object" || Array.isArray(m)) throw rejet(400);
         return await executer(async (tx, copie) => {
+          const cle = copie[role];
           const { pause } = await ligne(tx, "select pause from mpp_essai.horloge");
           if (m.action === "lire") verifierChamps(m);
           else if (pause) throw rejet(409);
           else if (m.action === "regles" || m.action === "presence") {
-            await modifierCompetition(tx, copie, officier ? copie.chef : copie.cle, m);
+            await modifierCompetition(tx, copie, cle, m);
           }
-          else if (officier) await actionOfficier(tx, copie, m);
+          else if (officier) await actionOfficier(tx, copie, m, cle);
           else await actionJoueur(tx, copie, m);
           const vue = officier ? vueOfficier : vueJoueur;
-          return { status: 200, body: await vue(tx, copie, pause) };
+          return { status: 200, body: await vue(tx, copie, pause, cle) };
         });
       } catch (e) {
         return erreur(e);
@@ -389,7 +441,8 @@ export async function creerRegistre() {
   }
 
   return {
-    joueur: onglet(false), officier: onglet(true),
+    joueur: onglet("cle"), officier: onglet("chef"),
+    ...(avecAdministration ? { administration: onglet("direction") } : {}),
     // Commandes du banc uniquement. Aucun message navigateur ne pilote l'horloge.
     depart: (doublon = false) => executer(async (tx, copie) => {
       const p = await compte(tx, copie.profil);
@@ -403,10 +456,19 @@ export async function creerRegistre() {
       await ligne(tx, "select mpp_essai.depart($1)", p.sujet);
       copie.cle = null;
     }),
+    synchroniser: rang => executer(async (tx, copie) => {
+      if (!Number.isInteger(rang) || rang < 1 || rang > 11 || copie.preuve) throw rejet(400);
+      if ((await ligne(tx, "select pause from mpp_essai.horloge")).pause) throw rejet(409);
+      if (!copie.profil) { copie.rang = rang; return; }
+      const p = await compte(tx, copie.profil);
+      if (!p?.dans_clan || p.etat !== "actif") throw rejet(409);
+      await tx.query("update mpp_essai.jeux set grade_wot=$1 where profil=$2 and principal", [rang, copie.profil]);
+      if ((await compte(tx, copie.profil)).version !== p.version) copie.cle = null;
+    }),
     suspendre: () => executer(async (tx, copie) => {
       const admin = await ouvrir(tx, null);
       await ligne(tx, "select mpp_essai.suspendre($1,$2)", admin, copie.profil);
-      await tx.query("update mpp_essai.sessions set revoquee=true where technique");
+      await tx.query("update mpp_essai.sessions set revoquee=true where empreinte=sha256($1::bytea)", [admin]);
       copie.cle = null;
       copie.discord = null;
     }),

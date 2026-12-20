@@ -2,6 +2,7 @@ export const chemin = "/essai-mpp/";
 const ressources = new Map([
   ["", ["tests/parcours/index.html", "text/html; charset=utf-8"]],
   ["interface.mjs", ["tests/parcours/interface.mjs", "text/javascript; charset=utf-8"]],
+  ["administration.mjs", ["tests/parcours/administration.mjs", "text/javascript; charset=utf-8"]],
   ["parcours.css", ["tests/parcours/parcours.css", "text/css; charset=utf-8"]],
   ["embleme.webp", ["images/logo_mpp_280.webp", "image/webp"]],
   ["alpes.jpg", ["images/mpp-alpes.jpg", "image/jpeg"]]

@@ -97,3 +97,14 @@ h1:focus-visible, h2:focus-visible { outline: none; text-decoration: underline #
 .coupe .role { min-height: 46px; gap: .35rem; cursor: pointer }
 .coupe button:disabled { background: #36414c; color: #ced7e1; border-color: #536375; cursor: default; text-decoration: none }
 .coupe button:disabled:hover { border-color: #536375 }
+.gestion { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,26rem),1fr)) }
+.gestion .panneau { padding: clamp(1rem,3vw,2rem); align-content: start; gap: .9rem }
+.gestion h2 { font-size: 1.45rem }
+.gestion form { margin: 0; display: grid; min-width: 0; gap: .8rem }
+.gestion form > * { min-width: 0 }
+.gestion input[type=number] {
+  display: block; width: 100%; margin-top: .35rem; padding: .6rem .8rem;
+  min-height: 46px; border: 1px solid #8794a2; border-radius: .5rem; font: inherit; background: #12181e; color: white;
+}
+.gestion summary { cursor: pointer; color: #ffabae; padding-block: .7rem }
+.gestion details button { margin-top: 1rem }

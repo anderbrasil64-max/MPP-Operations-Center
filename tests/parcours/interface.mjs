@@ -1,3 +1,5 @@
+import { administration } from "./administration.mjs";
+
 const main = document.querySelector("main");
 const avis = document.querySelector("#avis");
 const erreur = document.querySelector("#erreur");
@@ -206,7 +208,7 @@ function fiche(d, grades) {
   } else if (d.candidat) {
     carte.append(ligne(d.type === "principal" ? "Nouveau principal" : "Secondaire proposé", d.candidat),
       ligne("Grade WoT du candidat", grades[d.rangCandidat]), element("p", d.type === "principal"
-        ? "Le joueur devra reconfirmer ses présences futures sous 24 h."
+        ? "Le joueur devra reconfirmer ses présences futures sous " + d.heures + " h."
         : "Le secondaire ne confère aucun droit supplémentaire."));
   } else {
     carte.append(ligne("Grade validé", grades[d.grade]), ligne("Identité Discord", d.alias),
@@ -255,7 +257,7 @@ function fiche(d, grades) {
 
 function file(vue) {
   const zone = element("section", undefined, "file");
-  if (vue.revue) zone.append(element("p", "Guide · Officier du personnel", "repere"));
+  if (vue.revue) zone.append(element("p", vue.technique ? "Administration privée" : "Guide · Officier du personnel", "repere"));
   zone.append(element(vue.technique || vue.revue ? "h1" : "h2", "Demandes en attente"));
   zone.id = "demandes";
   if (!vue.technique && !vue.revue) {
@@ -394,7 +396,7 @@ async function envoyer(message, confirmation = "") {
       return;
     }
     main.replaceChildren();
-    document.title = (vue.revue ? "Guide" : vue.joueur?.pseudo || "MPP") + " · Simulation MPP";
+    document.title = (vue.technique ? "Administration" : vue.revue ? "Guide" : vue.joueur?.pseudo || "MPP") + " · Simulation MPP";
     if (vue.pause) {
       blocCompte("Simulation en pause", "Les modifications sont suspendues. Actualise à la reprise.");
     } else if (vue.suspension) {
@@ -409,6 +411,7 @@ async function envoyer(message, confirmation = "") {
       if (vue.secondaire) compteSecondaire(vue.secondaire);
     }
     if (!vue.pause && vue.demandes) file(vue);
+    if (!vue.pause && (vue.membre || vue.delais)) main.append(administration(vue, { element, bouton, ligne, envoyer }));
     if (!vue.pause && vue.competition) competition(vue.competition, coupeOuverte);
     avis.textContent = confirmation;
   } catch {

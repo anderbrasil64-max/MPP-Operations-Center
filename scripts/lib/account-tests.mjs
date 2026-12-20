@@ -8,6 +8,7 @@ export const fichiersComptes = Object.freeze([
   "supabase/tests/refonte/04_principal.sql",
   "supabase/tests/refonte/06_reprise.sql",
   "supabase/tests/refonte/08_competitions.sql",
+  "supabase/tests/refonte/10_reglages.sql",
   "supabase/tests/refonte/02_scenarios.sql",
   "supabase/tests/refonte/03_concurrence.sql"
 ]);
