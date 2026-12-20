@@ -95,12 +95,22 @@ function compteSecondaire(s) {
   main.append(section);
 }
 
+function recours(section, retour) {
+  if (retour?.etat === "attente") {
+    section.append(element("p", "Un responsable examine ta demande. Aucun droit supplémentaire ne t’est accordé pendant l’examen."));
+    return;
+  }
+  if (retour?.etat === "refuse") section.append(ligne("Motif du refus", retour.motif));
+  section.append(bouton("Vérifier mes identités et demander un réexamen", () => envoyer({ action: "retour" }), "accent"));
+}
+
 function remplacement({ changement: c, joueur, grades }) {
   const etapes = {
-    remplacement: ["Remplacer mon principal", "Alpin a quitté le clan. Seul un secondaire déjà validé peut le remplacer."],
+    remplacement: ["Remplacer mon principal", c.ancien + " a quitté le clan. Seul un secondaire déjà validé peut le remplacer."],
+    recours: ["Réexamen en cours", "Le délai est suspendu le temps de vérifier tes identités de jeu."],
     examen: ["Changement à l’examen", "Le délai est suspendu pendant l’examen de ta demande."],
-    confirmation: ["Reconfirmer mes présences", "Sans réponse à l’échéance, seules tes présences encore futures sur Alpin seront annulées."],
-    termine: ["Changement terminé", "Sommet est ton compte principal."],
+    confirmation: ["Reconfirmer mes présences", "Sans réponse à l’échéance, seules tes présences encore futures sur " + c.ancien + " seront annulées."],
+    termine: ["Changement terminé", joueur.pseudo + " est ton compte principal."],
     expire: ["Délai de réponse écoulé", "Les présences futures non reconfirmées ont été annulées."],
     hors_delai: ["Délai de remplacement écoulé", "Contacte un responsable du clan pour réexaminer ton dossier."],
     interrompu: ["Demande interrompue", "Contacte un responsable du clan."]
@@ -118,11 +128,15 @@ function remplacement({ changement: c, joueur, grades }) {
   }
   if (c.phase === "remplacement") {
     if (c.motif) section.append(ligne("Motif du refus", c.motif));
-    if (c.secondaireValide) section.append(bouton("Proposer Sommet comme principal",
+    if (c.secondaireValide) section.append(bouton("Proposer " + c.cible + " comme principal",
       () => envoyer({ action: "proposer", tentative: c.tentative }), "accent"));
-    else section.append(element("p", "Aucun secondaire validé. Contacte un responsable du clan."));
+    else {
+      section.append(element("p", "Aucun secondaire validé. Fais vérifier ton ancien compte et " + c.cible + "."));
+      recours(section, c.retour);
+    }
   }
-  if (c.phase === "examen") section.append(ligne("Principal proposé", "Sommet"));
+  if (["hors_delai", "interrompu", "recours"].includes(c.phase)) recours(section, c.retour);
+  if (c.phase === "examen") section.append(ligne("Principal proposé", c.cible));
   const format = new Intl.DateTimeFormat("fr-FR", {
     day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris"
   });
@@ -158,7 +172,8 @@ function fiche(d, grades) {
     compte: ["Valider le compte", "Compte validé."],
     discord: ["Valider la liaison", "Liaison validée."],
     secondaire: ["Valider le secondaire", "Secondaire validé."],
-    principal: ["Valider le changement", "Changement validé."]
+    principal: ["Valider le changement", "Changement validé."],
+    retour: ["Valider le réexamen", "Réexamen validé."]
   }[d.type];
   const titre = element("h3", d.pseudo);
   titre.id = "fiche-" + d.id;
@@ -180,6 +195,10 @@ function fiche(d, grades) {
     choix.addEventListener("change", synchroniser);
     synchroniser();
     carte.append(grade, role);
+  } else if (d.type === "retour") {
+    carte.append(ligne("Compte vérifié", d.candidat), ligne("Grade WoT vérifié", grades[d.rangCandidat]),
+      element("p", d.reactivation ? "La réactivation impose une nouvelle connexion." :
+        "Cette décision permet de présenter le secondaire. Le remplacement fera l’objet d’une décision distincte."));
   } else if (d.candidat) {
     carte.append(ligne(d.type === "principal" ? "Nouveau principal" : "Secondaire proposé", d.candidat),
       ligne("Grade WoT du candidat", grades[d.rangCandidat]), element("p", d.type === "principal"
@@ -249,7 +268,7 @@ function file(vue) {
   const choix = element("div", undefined, "actions");
   const liste = element("div", undefined, "liste");
   const categories = [["compte", "Comptes"], ["discord", "Discord"]];
-  if (vue.revue) categories.push(["secondaire", "Secondaires"], ["principal", "Principaux"]);
+  if (vue.revue) categories.push(["secondaire", "Secondaires"], ["principal", "Principaux"], ["retour", "Réexamens"]);
   for (const [type, nom] of categories) {
     const demandes = vue.demandes.filter(d => d.type === type);
     const b = bouton(nom + " (" + demandes.length + ")", () => {
@@ -289,6 +308,9 @@ async function envoyer(message, confirmation = "") {
     document.title = (vue.revue ? "Guide" : vue.joueur?.pseudo || "MPP") + " · Simulation MPP";
     if (vue.pause) {
       blocCompte("Simulation en pause", "Les modifications sont suspendues. Actualise à la reprise.");
+    } else if (vue.suspension) {
+      const suspendu = blocCompte("Compte suspendu", "Une nouvelle vérification et l’accord d’un responsable sont nécessaires pour revenir.");
+      recours(suspendu, vue.retour);
     } else if (vue.reconnexion) {
       const session = blocCompte("Nouvelle connexion requise", "Tes droits ont changé. Vérifie de nouveau ton identité de jeu.");
       session.append(bouton("Simuler la reconnexion WoT", () => envoyer({ action: "reconnexion" }), "accent"));

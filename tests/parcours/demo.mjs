@@ -26,11 +26,12 @@ try {
     const ordre = ligne.trim();
     try {
       if (ordre === "depart") await essai.depart();
+      else if (ordre === "suspendre") await essai.suspendre();
       else if (ordre === "pause" || ordre === "reprise") {
         pause = ordre === "pause";
         await essai.avancer(0, pause);
       } else if (/^\+\d{1,3}$/.test(ordre)) await essai.avancer(Number(ordre), pause);
-      else return console.info("Commandes disponibles · depart, +12, pause, reprise.");
+      else return console.info("Commandes disponibles · depart, suspendre, +12, pause, reprise.");
       console.info("Commande traitée. Actualise les deux onglets.");
     } catch {
       console.info("Commande refusée. Vérifie l’étape du parcours et la durée.");

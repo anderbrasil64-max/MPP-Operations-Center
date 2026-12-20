@@ -52,7 +52,7 @@ test("le modèle expérimental reste hors migrations, sans privilège élevé ni
 test("le banc de comptes exécute la reconfirmation une fois dans la transaction de scénarios", async () => {
   const sources = await Promise.all(fichiersComptes.map(chemin => readFile(chemin, "utf8")));
   const inclusions = sources.flatMap(sql => [...sql.matchAll(/^\\ir (.+)$/gm)].map(m => m[1]));
-  assert.deepEqual(inclusions, ["05_reconfirmation.sql"]);
+  assert.deepEqual(inclusions, ["05_reconfirmation.sql", "07_retours.sql"]);
   const scenario = fichiersComptes.indexOf("supabase/tests/refonte/02_scenarios.sql");
   const modele = fichiersComptes.indexOf("supabase/tests/refonte/04_principal.sql");
   assert.ok(modele >= 0 && modele < scenario);

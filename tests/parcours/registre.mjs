@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { grades } from "./service.mjs";
 
-async function baseJetable() {
+export async function baseJetable() {
   const database = "mpp_comptes_1_" + randomBytes(5).toString("hex");
   // La première instance sert exclusivement à initialiser une base nommée.
   const source = await PGlite.create();
@@ -19,7 +19,7 @@ async function baseJetable() {
   }
   const db = await PGlite.create({ database, loadDataDir, extensions: { pgcrypto } });
   try {
-    const fichiers = await Promise.all(["01_comptes", "04_principal"].map(nom =>
+    const fichiers = await Promise.all(["01_comptes", "04_principal", "06_reprise"].map(nom =>
       readFile("supabase/tests/refonte/" + nom + ".sql", "utf8")));
     // Jeu de données minimal pour l'interface. Le runner natif vérifie
     // séparément les mêmes fichiers après la reconstruction de la phase 06.
@@ -90,15 +90,24 @@ async function compte(tx, profil) {
 }
 
 async function cycle(tx, profil) {
-  return ligne(tx, "select c.id,c.tentative,c.phase,c.candidat, " +
+  return ligne(tx, "select c.id,c.ancien,c.tentative,c.phase,c.candidat, " +
     "ceil(extract(epoch from coalesce(c.reste,c.echeance-h.utile))/60)::int as minutes,x.motif " +
     "from mpp_essai.cycles c cross join mpp_essai.horloge h " +
     "left join mpp_essai.examens x on x.cycle=c.id and x.tentative=c.tentative " +
-    "where c.profil=$1", profil);
+    "where c.profil=$1 order by c.ordre desc limit 1", profil);
+}
+
+const nomJeu = (etat, sujet) => sujet === etat.bis ? "Sommet" : "Alpin";
+const autreJeu = (etat, p) => p.sujet === etat.bis ? etat.jeu : etat.bis;
+async function dernierRetour(tx, profil) {
+  return ligne(tx, "select etat,motif from mpp_essai.retours where profil=$1 order by ordre desc limit 1", profil);
 }
 
 async function vueJoueur(tx, etat, pause) {
   const p = etat.profil ? await compte(tx, etat.profil) : null;
+  if (p?.etat === "suspendu") {
+    return { pause, suspension: true, retour: await dernierRetour(tx, etat.profil) };
+  }
   if (p && !["actif", "attente", "refuse"].includes(p.etat)) throw rejet(403);
   const actif = p?.etat === "actif";
   const dernier = async nature => ligne(tx, "select etat,motif from mpp_essai.demandes " +
@@ -113,8 +122,9 @@ async function vueJoueur(tx, etat, pause) {
   const discord = await dernier("discord");
   const secondaire = await dernier("secondaire");
   const c = await cycle(tx, etat.profil);
-  const secondaireValide = secondaire?.etat === "validee";
-  const joueur = { compte: "valide", pseudo: p.sujet === etat.bis ? "Sommet" : "Alpin",
+  const secondaireValide = Boolean(await ligne(tx, "select 1 from mpp_essai.jeux where profil=$1 " +
+    "and sujet=$2 and not principal and dans_clan", etat.profil, autreJeu(etat, p)));
+  const joueur = { compte: "valide", pseudo: nomJeu(etat, p.sujet),
     wot: p.wot, grade: p.effectif, strateur: p.strateur,
     discord: p.discord_lie ? "valide" : etat.discord ? "preuve" :
       discord?.etat === "refusee" ? "refus" : discord?.etat || "nouveau", motif: discord?.motif };
@@ -128,7 +138,9 @@ async function vueJoueur(tx, etat, pause) {
     "where cycle=$1 and debut>(select instant from mpp_essai.horloge) order by debut", [c.id]);
   const { rows: messages } = await tx.query("select phase,seuil,texte,emission from mpp_essai.mp_simules " +
     "where cycle=$1 order by emission desc,phase", [c.id]);
+  const retour = await dernierRetour(tx, etat.profil);
   vue.changement = { phase: c.phase, minutes: c.minutes, tentative: c.tentative,
+    ancien: nomJeu(etat, c.ancien), cible: nomJeu(etat, autreJeu(etat, p)), retour,
     motif: c.motif, secondaireValide, autorise: droits.presence_personnelle, creneaux: rows, messages };
   return vue;
 }
@@ -143,6 +155,10 @@ async function vueOfficier(tx, etat, pause) {
     const { rows } = await tx.query("select d.id,d.nature,pr.grade_wot from mpp_essai.demandes d " +
       "join mpp_essai.preuves pr on pr.id=d.preuve where d.profil=$1 and d.etat='attente'", [etat.profil]);
     const c = await cycle(tx, etat.profil);
+    const demandeRetour = await ligne(tx, "select r.id,'retour' as nature,pr.sujet,pr.grade_wot " +
+      "from mpp_essai.retours r join mpp_essai.preuves pr on pr.id=r.preuve " +
+      "where r.profil=$1 and r.etat='attente'", etat.profil);
+    if (demandeRetour) rows.push(demandeRetour);
     if (c?.phase === "examen") {
       const bis = await ligne(tx, "select grade_wot from mpp_essai.jeux where sujet=$1 and profil=$2", c.candidat, etat.profil);
       rows.push({ id: c.id, tentative: c.tentative, nature: "principal", grade_wot: bis.grade_wot });
@@ -152,10 +168,11 @@ async function vueOfficier(tx, etat, pause) {
       // Référence locale de l'écran. Les clés SQL restent dans le banc de tests.
       const id = etat.references.findIndex(r => r.id === d.id && r.tentative === d.tentative);
       const index = id < 0 ? etat.references.push(d) - 1 : id;
-      const fiche = { id: index + 1, type: d.nature, pseudo: "Alpin", wot: p.wot, grade: p.grade };
+      const fiche = { id: index + 1, type: d.nature, pseudo: nomJeu(etat, p.sujet), wot: p.wot, grade: p.grade };
       if (d.nature === "discord") fiche.alias = "alpin.test";
-      if (["secondaire", "principal"].includes(d.nature)) {
-        fiche.candidat = "Sommet";
+      if (["secondaire", "principal", "retour"].includes(d.nature)) {
+        fiche.candidat = nomJeu(etat, d.sujet ?? autreJeu(etat, p));
+        fiche.reactivation = d.nature === "retour" && d.sujet === p.sujet;
         fiche.rangCandidat = d.grade_wot;
       }
       dossiers.push(fiche);
@@ -168,7 +185,15 @@ async function actionJoueur(tx, etat, m) {
   if (["valider", "refuser"].includes(m.action)) throw rejet(403);
   verifierChamps(m, m.action === "proposer" ? "tentative" : "");
   const p = etat.profil ? await compte(tx, etat.profil) : null;
-  if (m.action === "wot") {
+  if (m.action === "retour") {
+    if (!p || (p.etat !== "suspendu" && (!etat.cle || p.dans_clan))) throw rejet(403);
+    if (p.etat !== "suspendu") await ligne(tx, "select mpp_essai.identifier($1)", etat.cle);
+    // Deux preuves émises par le simulateur, aucune identité saisie dans la page.
+    const cible = p.dans_clan ? p.sujet : autreJeu(etat, p);
+    const titulaire = await attester(tx, "titulaire", p.sujet, p.wot, etat.profil);
+    const preuve = await attester(tx, "retour", cible, cible === etat.bis ? 9 : 4, etat.profil);
+    await ligne(tx, "select mpp_essai.demander_retour($1,$2)", titulaire, preuve);
+  } else if (m.action === "wot") {
     if (etat.preuve || (p && p.etat !== "refuse")) throw rejet(409);
     etat.preuve = await attester(tx, "compte", etat.jeu, 4);
   } else if (m.action === "inscrire") {
@@ -200,7 +225,7 @@ async function actionJoueur(tx, etat, m) {
       if (!c) throw rejet(409);
       if (m.action === "proposer") {
         if (!Number.isSafeInteger(m.tentative) || m.tentative !== c.tentative) throw rejet(409);
-        await ligne(tx, "select mpp_essai.proposer($1,$2,$3,$4)", etat.cle, c.id, etat.bis, m.tentative);
+        await ligne(tx, "select mpp_essai.proposer($1,$2,$3,$4)", etat.cle, c.id, autreJeu(etat, p), m.tentative);
       } else {
         await ligne(tx, "select mpp_essai.reconfirmer($1,$2)", etat.cle, c.id);
       }
@@ -219,7 +244,10 @@ async function actionOfficier(tx, etat, m) {
   if (!accepter && (typeof m.motif !== "string" || !m.motif.trim() || m.motif.length > 300)) throw rejet(400);
   if (grade && (!Number.isInteger(m.grade) || m.grade < 1 || m.grade > 11 ||
       typeof m.strateur !== "boolean")) throw rejet(400);
-  if (d.nature === "principal") {
+  if (d.nature === "retour") {
+    await ligne(tx, "select mpp_essai.decider_retour($1,$2,$3,$4)", etat.chef, d.id, accepter, m.motif ?? null);
+    if (accepter) etat.cle = null;
+  } else if (d.nature === "principal") {
     await ligne(tx, "select mpp_essai.trancher($1,$2,$3,$4,$5)",
       etat.chef, d.id, d.tentative, accepter, m.motif ?? null);
     if (accepter) etat.cle = null;
@@ -285,12 +313,20 @@ export async function creerRegistre() {
     joueur: onglet(false), officier: onglet(true),
     // Commandes du banc uniquement. Aucun message navigateur ne pilote l'horloge.
     depart: () => executer(async (tx, copie) => {
-      if (await cycle(tx, copie.profil)) return;
+      const p = await compte(tx, copie.profil);
+      if (!p?.dans_clan || p.etat !== "actif") return;
       await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
-        "select $1, instant + make_interval(hours=>h) from mpp_essai.horloge cross join unnest(array[-1,72,96]) as t(h)",
-      [copie.jeu]);
-      await ligne(tx, "select mpp_essai.depart($1)", copie.jeu);
+        "select $1, instant + make_interval(hours=>h) from mpp_essai.horloge cross join unnest(array[-1,72,96]) as t(h) " +
+        "on conflict do nothing", [p.sujet]);
+      await ligne(tx, "select mpp_essai.depart($1)", p.sujet);
       copie.cle = null;
+    }),
+    suspendre: () => executer(async (tx, copie) => {
+      const admin = await ouvrir(tx, null);
+      await ligne(tx, "select mpp_essai.suspendre($1,$2)", admin, copie.profil);
+      await tx.query("update mpp_essai.sessions set revoquee=true where technique");
+      copie.cle = null;
+      copie.discord = null;
     }),
     avancer: (heures, pause = false) => executer(async tx => {
       if (!Number.isInteger(heures) || heures < 0 || heures > 720 || typeof pause !== "boolean") throw rejet(400);

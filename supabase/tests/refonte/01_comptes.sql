@@ -68,7 +68,7 @@ create table mpp_essai.profils (
 -- Une preuve secondaire ou Discord est liée au profil qui a initié le parcours.
 create table mpp_essai.preuves (
   id uuid primary key default gen_random_uuid(),
-  nature text not null check (nature in ('compte','secondaire','discord')),
+  nature text not null check (nature in ('compte','secondaire','discord','titulaire','retour')),
   sujet uuid not null,
   profil uuid references mpp_essai.profils,
   grade_wot smallint references mpp_essai.grades,

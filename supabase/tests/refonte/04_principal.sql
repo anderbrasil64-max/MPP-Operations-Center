@@ -24,6 +24,9 @@ create table mpp_essai.horloge (
   pause boolean not null default false,
   geler boolean not null default true,
   silence boolean not null default true,
+  jours_conservation integer not null default 90 check(jours_conservation between 1 and 3650),
+  rappels integer[] not null default array[24,4,12,2]
+    check (rappels <@ array[24,4,12,2] and array_position(rappels,null) is null),
   heures_remplacement integer not null default 48 check (heures_remplacement between 1 and 720),
   heures_confirmation integer not null default 24 check (heures_confirmation between 1 and 720)
 );
@@ -32,17 +35,18 @@ insert into mpp_essai.horloge default values;
 create table mpp_essai.cycles (
   id uuid primary key default gen_random_uuid(),
   profil uuid not null references mpp_essai.profils,
-  ancien uuid not null unique references mpp_essai.jeux,
+  ordre bigint generated always as identity unique,
+  ancien uuid not null references mpp_essai.jeux,
   candidat uuid references mpp_essai.jeux check (candidat<>ancien),
   phase text not null default 'remplacement' check (phase in
-    ('remplacement','examen','confirmation','termine','expire','hors_delai','interrompu')),
+    ('remplacement','examen','recours','confirmation','termine','expire','hors_delai','interrompu')),
   echeance timestamptz not null,
   reste interval,
   tentative integer not null default 0,
-  check ((phase='examen')=(reste is not null)),
+  check ((phase in ('examen','recours'))=(reste is not null)),
   check (phase not in ('examen','confirmation') or candidat is not null)
 );
-create unique index un_examen on mpp_essai.cycles(profil) where phase in ('remplacement','examen');
+create unique index un_examen on mpp_essai.cycles(profil) where phase in ('remplacement','examen','recours');
 
 create table mpp_essai.examens (
   cycle uuid references mpp_essai.cycles,
@@ -137,6 +141,10 @@ begin
                      when c.echeance-h.utile<=interval '12 hours' then 12 else 0 end;
       contenu:='Ton principal a changé. Reconfirme tes disponibilités dans MPP avant leur annulation.';
     end if;
+    if seuil_mp>0 and not (seuil_mp=any(h.rappels)) then
+      if exists(select from mpp_essai.mp_simules where cycle=c.id and phase=c.phase) then continue; end if;
+      seuil_mp:=0;
+    end if;
     if exists(select from mpp_essai.mp_simules m where m.cycle=c.id and m.phase=c.phase
       and (seuil_mp=0 or m.seuil between 1 and seuil_mp)) then continue; end if;
     minutes_mp:=ceil(extract(epoch from c.echeance-h.utile)/60)::integer;
@@ -163,7 +171,8 @@ declare
 begin
   select * into strict h from mpp_essai.horloge for update;
   if h.pause then raise exception 'Pause' using errcode='P7201'; end if;
-  select id into resultat from mpp_essai.cycles where ancien=p_jeu;
+  select c.id into resultat from mpp_essai.cycles c join mpp_essai.jeux g on g.sujet=c.ancien
+    where c.ancien=p_jeu and (not g.dans_clan or not g.principal) order by c.ordre desc limit 1;
   if found then return resultat; end if;
   perform from mpp_essai.profils where id=(select profil from mpp_essai.jeux where sujet=p_jeu)
     and etat='actif' for update;
