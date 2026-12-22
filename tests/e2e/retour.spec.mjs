@@ -95,3 +95,68 @@ test("suspension, refus, réactivation et dossier hors délai sans secondaire", 
     await essai.fermer();
   }
 });
+
+test("un réserviste peut redemander sa liaison Discord annulée par une suspension", async ({ page, context }) => {
+  test.setTimeout(90000);
+  const essai = await creerRegistre({ avecAdministration: true });
+  try {
+    await essai.synchroniser(11);
+    const chef = await context.newPage();
+    await ouvrirOnglet(page, essai.joueur);
+    await ouvrirOnglet(chef, essai.officier);
+    await cliquer(page, "Simuler la connexion Wargaming");
+    await cliquer(page, "Envoyer ma demande");
+    await voir(page, "Demande envoyée");
+    await cliquer(chef, "Actualiser");
+    await cliquer(chef, "Valider le compte");
+    await voir(chef, "Compte validé.");
+    await cliquer(page, "Actualiser");
+    await cliquer(page, "Simuler la reconnexion WoT");
+    await voir(page, "Réserviste");
+
+    async function demanderLiaison() {
+      await cliquer(page, "Simuler la vérification Discord");
+      await cliquer(page, "Demander la liaison Discord");
+      await voir(page, "Liaison en attente");
+      await cliquer(chef, "Actualiser");
+      await voir(chef, "Discord (1)");
+    }
+    await demanderLiaison();
+    const [ancienne] = (await essai.officier.traiter({ action: "lire" })).body.demandes;
+    await essai.suspendre();
+    await cliquer(page, "Actualiser");
+    await voir(page, "Compte suspendu");
+    await cliquer(chef, "Actualiser");
+    await voir(chef, "Discord (0)");
+
+    const aRevoir = async () => (await essai.administration.traiter({ action: "lire" })).body.suivi.a_revoir;
+    for (const heures of [720, 720, 719]) await essai.avancer(heures);
+    expect(await aRevoir()).toBe(false);
+    await essai.avancer(1);
+    expect(await aRevoir()).toBe(true);
+    await cliquer(page, retour);
+    await expect(page.getByText(/Un responsable examine/)).toBeVisible();
+    await cliquer(chef, "Actualiser");
+    await cliquer(chef, "Réexamens (1)");
+    await cliquer(chef, "Valider le réexamen");
+    await voir(chef, "Réexamen validé.");
+    await cliquer(page, "Actualiser");
+    await cliquer(page, "Simuler la reconnexion WoT");
+    await voir(page, "Réserviste");
+    await expect(page.getByRole("button", { name: "Simuler la vérification Discord" })).toBeVisible();
+    await expect(page.getByText("Identité Discord")).toHaveCount(0);
+    expect((await essai.joueur.traiter({ action: "lier" })).status).toBe(409);
+
+    await demanderLiaison();
+    expect((await essai.officier.traiter({ action: "valider", id: ancienne.id })).status).toBe(409);
+    await cliquer(chef, "Discord (1)");
+    await cliquer(chef, "Valider la liaison");
+    await voir(chef, "Liaison validée.");
+    await cliquer(page, "Actualiser");
+    await voir(page, "Discord lié");
+    await voir(page, "Réserviste");
+    await expect(chef.locator(".compteurs strong")).toHaveText(["2", "1", "1"]);
+  } finally {
+    await essai.fermer();
+  }
+});

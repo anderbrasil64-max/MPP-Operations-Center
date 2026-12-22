@@ -17,7 +17,12 @@ begin
 end;
 $controle$;
 
-alter table mpp_essai.profils add column suspendu_le timestamptz;
+alter table mpp_essai.profils
+  add column suspendu_le timestamptz,
+  add column reexamen_le timestamptz,
+  add check (case when etat='suspendu' then suspendu_le is not null
+    and reexamen_le is not null and reexamen_le>suspendu_le
+    else suspendu_le is null and reexamen_le is null end);
 create table mpp_essai.retours (
   id uuid primary key default gen_random_uuid(),
   ordre bigint generated always as identity unique,
@@ -44,12 +49,15 @@ create function mpp_essai.historiser_suspension() returns trigger
 language plpgsql security invoker set search_path='' as $f$
 begin
   if new.etat='suspendu' then
-    select instant into strict new.suspendu_le from mpp_essai.horloge;
+    -- Fixer le réexamen lors de la suspension, y compris si la durée change ensuite.
+    select instant, instant+make_interval(hours=>24*jours_conservation)
+      into strict new.suspendu_le,new.reexamen_le from mpp_essai.horloge;
     update mpp_essai.retours set etat='annule' where profil=new.id and etat='attente';
     update mpp_essai.cycles set phase='interrompu',reste=null
       where profil=new.id and phase in ('remplacement','examen','recours');
   else
     new.suspendu_le:=null;
+    new.reexamen_le:=null;
   end if;
   return new;
 end;
@@ -65,8 +73,7 @@ begin
   if not (mpp_essai.identifier(p_session)).technique then
     raise exception 'Administration requise' using errcode='42501';
   end if;
-  return query select p.id,p.suspendu_le,p.suspendu_le+make_interval(days=>h.jours_conservation),
-    h.instant>=p.suspendu_le+make_interval(days=>h.jours_conservation)
+  return query select p.id,p.suspendu_le,p.reexamen_le,h.instant>=p.reexamen_le
     from mpp_essai.profils p cross join mpp_essai.horloge h where p.etat='suspendu';
 end;
 $f$;
@@ -176,7 +183,7 @@ begin
   if r.cycle is not null then
     update mpp_essai.cycles set
       phase=case when p_accepter and meme then 'termine' when p_accepter then 'remplacement' else r.phase_origine end,
-      echeance=h.utile+case when p_accepter and r.phase_origine<>'remplacement'
+      debut_delai=h.utile,echeance=h.utile+case when p_accepter and r.phase_origine<>'remplacement'
         then make_interval(hours=>h.heures_remplacement) else greatest(reste,interval '12 hours') end,
       candidat=null,reste=null where id=r.cycle;
   end if;

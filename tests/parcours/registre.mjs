@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { grades } from "./service.mjs";
 
-export async function baseJetable() {
+export async function baseJetableVide() {
   const database = "mpp_comptes_1_" + randomBytes(5).toString("hex");
   // La première instance sert exclusivement à initialiser une base nommée.
   const source = await PGlite.create();
@@ -17,7 +17,11 @@ export async function baseJetable() {
   } finally {
     await source.close();
   }
-  const db = await PGlite.create({ database, loadDataDir, extensions: { pgcrypto } });
+  return PGlite.create({ database, loadDataDir, extensions: { pgcrypto } });
+}
+
+export async function baseJetable() {
+  const db = await baseJetableVide();
   try {
     const modeles = ["01_comptes", "04_principal", "06_reprise", "08_competitions", "10_reglages"];
     const fichiers = await Promise.all(modeles.map(nom =>
@@ -179,8 +183,12 @@ async function vueJoueur(tx, etat, pause) {
   }
   if (p && !["actif", "attente", "refuse"].includes(p.etat)) throw rejet(403);
   const actif = p?.etat === "actif";
-  const dernier = async nature => ligne(tx, "select etat,motif from mpp_essai.demandes " +
-    "where profil=$1 and nature=$2 order by creee_a desc limit 1", etat.profil, nature);
+  const dernier = async nature => {
+    const demande = await ligne(tx, "select etat,motif from mpp_essai.demandes " +
+      "where profil=$1 and nature=$2 order by creee_a desc limit 1", etat.profil, nature);
+    // Après suspension, exiger une nouvelle preuve sans réafficher un ancien refus.
+    return demande?.etat === "annulee" ? undefined : demande;
+  };
   if (!actif) {
     return { pause, grades, joueur: { pseudo: "Alpin", wot: etat.rang, grade: 11,
       compte: etat.preuve ? "preuve" : p?.etat === "refuse" ? "refus" : p?.etat || "nouveau",

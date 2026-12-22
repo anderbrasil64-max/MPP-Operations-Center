@@ -104,12 +104,12 @@ export function administration(vue, { element, bouton, ligne, envoyer }) {
   if (vue.delais) {
     const d = vue.delais;
     const bloc = panneau("Délais et rappels");
-    bloc.append(element("p", "Les nouvelles durées s’appliquent aux prochaines demandes. Les messages privés restent simulés."));
+    bloc.append(element("p", "Changer une durée ne modifie pas les échéances déjà fixées. Les réglages de rappel et de silence s’appliquent dès le prochain traitement. Les messages privés sont simulés."));
     const formulaire = element("form");
     const changement = nombre(formulaire, "Remplacement du principal en heures", d.heures_remplacement, 720);
     const confirmation = nombre(formulaire, "Reconfirmation en heures", d.heures_confirmation, 720);
     const conservation = nombre(formulaire, "Réexamen des suspensions en jours", d.jours_conservation, 3650);
-    const geler = caseACocher(formulaire, "Geler les délais pendant la pause", d.geler);
+    const geler = caseACocher(formulaire, "Geler les délais de réponse pendant la pause", d.geler);
     const silence = caseACocher(formulaire, "Silence de minuit à 8 h, heure de Paris", d.silence);
     const rappels = [24, 4, 12, 2].map((h, i) => {
       const nom = i < 2 ? "Remplacement" : "Présences";

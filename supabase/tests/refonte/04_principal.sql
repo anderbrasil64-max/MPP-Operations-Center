@@ -1,5 +1,5 @@
 -- Prototype privé, sans ordonnanceur externe. L'horloge n'est modifiable
--- que par le banc de tests. Les échéances utilisent le temps hors pause.
+-- que par le banc de tests. L'horloge de réponse exclut les pauses si le gel est actif.
 \set ON_ERROR_STOP on
 begin;
 set local search_path = '';
@@ -17,21 +17,6 @@ begin
 end;
 $controle$;
 
-create table mpp_essai.horloge (
-  singleton boolean primary key default true check(singleton),
-  instant timestamptz not null default '2030-01-02 08:00:00+01',
-  utile timestamptz not null default '2030-01-02 08:00:00+01',
-  pause boolean not null default false,
-  geler boolean not null default true,
-  silence boolean not null default true,
-  jours_conservation integer not null default 90 check(jours_conservation between 1 and 3650),
-  rappels integer[] not null default array[24,4,12,2]
-    check (rappels <@ array[24,4,12,2] and array_position(rappels,null) is null),
-  heures_remplacement integer not null default 48 check (heures_remplacement between 1 and 720),
-  heures_confirmation integer not null default 24 check (heures_confirmation between 1 and 720)
-);
-insert into mpp_essai.horloge default values;
-
 create table mpp_essai.cycles (
   id uuid primary key default gen_random_uuid(),
   profil uuid not null references mpp_essai.profils,
@@ -40,7 +25,8 @@ create table mpp_essai.cycles (
   candidat uuid references mpp_essai.jeux check (candidat<>ancien),
   phase text not null default 'remplacement' check (phase in
     ('remplacement','examen','recours','confirmation','termine','expire','hors_delai','interrompu')),
-  echeance timestamptz not null,
+  debut_delai timestamptz not null,
+  echeance timestamptz not null check (echeance>debut_delai),
   reste interval,
   tentative integer not null default 0,
   check ((phase in ('examen','recours'))=(reste is not null)),
@@ -144,28 +130,26 @@ begin
        or not exists(select from mpp_essai.liaisons where profil=c.profil) then
       continue;
     end if;
-    -- Si plusieurs seuils ont été franchis, retenir uniquement le plus urgent.
-    -- Un refus peut rallonger le délai sans réarmer les anciens rappels.
+    -- Ne retenir que le rappel activé le plus urgent. Un seuil qui tombait
+    -- avant le début du délai ou à son ouverture ne remplace jamais l'avis.
+    select coalesce(min(r.heures),0) into seuil_mp
+      from unnest(h.rappels) as r(heures)
+      where case when c.phase='remplacement' then r.heures in (24,4) else r.heures in (12,2) end
+        and c.echeance-make_interval(hours=>r.heures)>c.debut_delai
+        and c.echeance-make_interval(hours=>r.heures)<=h.utile;
     if c.phase='remplacement' then
-      seuil_mp:=case when c.echeance-h.utile<=interval '4 hours' then 4
-                     when c.echeance-h.utile<=interval '24 hours' then 24 else 0 end;
       contenu:='Ton principal a quitté le clan. Demande son remplacement dans MPP.';
     else
-      seuil_mp:=case when c.echeance-h.utile<=interval '2 hours' then 2
-                     when c.echeance-h.utile<=interval '12 hours' then 12 else 0 end;
       contenu:='Ton principal a changé. Reconfirme tes disponibilités dans MPP avant leur annulation.';
     end if;
-    if seuil_mp>0 and not (seuil_mp=any(h.rappels)) then
-      if exists(select from mpp_essai.mp_simules where cycle=c.id and phase=c.phase) then continue; end if;
-      seuil_mp:=0;
-    end if;
+    -- Un refus peut rallonger le délai sans réarmer les anciens rappels.
     if exists(select from mpp_essai.mp_simules m where m.cycle=c.id and m.phase=c.phase
       and (seuil_mp=0 or m.seuil between 1 and seuil_mp)) then continue; end if;
     minutes_mp:=ceil(extract(epoch from c.echeance-h.utile)/60)::integer;
     insert into mpp_essai.mp_simules(cycle,phase,seuil,emission,texte)
       values(c.id,c.phase,seuil_mp,h.instant,
         case when seuil_mp=0 then '' else 'Rappel · ' end || contenu ||
-        ' Délai restant hors pause · ' ||
+        case when h.geler then ' Délai restant hors pause · ' else ' Délai restant, pause comprise · ' end ||
         case when minutes_mp>=60 then (minutes_mp/60)::text || ' h' else '' end ||
         case when minutes_mp>=60 and minutes_mp%60<>0 then ' ' else '' end ||
         case when minutes_mp%60<>0 then (minutes_mp%60)::text || ' min' else '' end || '.')
@@ -194,8 +178,8 @@ begin
   update mpp_essai.jeux set dans_clan=false where sujet=p_jeu and principal and dans_clan returning * into j;
   if not found then raise exception 'Principal indisponible' using errcode='P7202'; end if;
   update mpp_essai.profils set revision=revision+1 where id=j.profil;
-  insert into mpp_essai.cycles(profil,ancien,echeance)
-    values(j.profil,p_jeu,h.utile+make_interval(hours=>h.heures_remplacement)) returning id into resultat;
+  insert into mpp_essai.cycles(profil,ancien,debut_delai,echeance)
+    values(j.profil,p_jeu,h.utile,h.utile+make_interval(hours=>h.heures_remplacement)) returning id into resultat;
   perform mpp_essai.avancer(h.instant);
   return resultat;
 end;
@@ -263,7 +247,7 @@ begin
     values(c.id,c.tentative,c.candidat,p_accepter,a.technique,a.profil,btrim(p_motif));
   if not p_accepter then
     update mpp_essai.cycles set phase='remplacement',candidat=null,
-      echeance=h.utile+greatest(c.reste,interval '12 hours'),reste=null where id=c.id;
+      debut_delai=h.utile,echeance=h.utile+greatest(c.reste,interval '12 hours'),reste=null where id=c.id;
     return;
   end if;
 
@@ -279,7 +263,7 @@ begin
         where en_cours.id=d.cycle and en_cours.phase='confirmation');
   concerne:=found;
   update mpp_essai.cycles set phase=case when concerne then 'confirmation' else 'termine' end,
-    echeance=h.utile+make_interval(hours=>h.heures_confirmation),reste=null where id=c.id;
+    debut_delai=h.utile,echeance=h.utile+make_interval(hours=>h.heures_confirmation),reste=null where id=c.id;
   perform mpp_essai.avancer(h.instant);
 end;
 $f$;

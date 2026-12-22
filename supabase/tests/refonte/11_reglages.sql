@@ -95,5 +95,59 @@ begin
 end;
 $scenarios$;
 rollback to savepoint avant_reglages;
+
+-- Seuls les rappels dont l'heure arrive après l'ouverture du délai ont un sens.
+do $court$
+declare
+  direction bytea:=pg_temp.ouvrir(null);
+  j record;
+  dossier uuid;
+begin
+  select * into strict j from pg_temp.preparer(9,8,true);
+  perform mpp_essai.regler_delais(direction,1,8,6,90,true,false,array[24,4,12,2]);
+  dossier:=mpp_essai.depart(j.principal);
+  insert into mpp_essai.disponibilites(jeu,debut)
+    select j.principal,instant+interval '72 hours' from mpp_essai.horloge;
+  perform pg_temp.avance(0);
+  perform pg_temp.avance(4);
+  perform pg_temp.verifier((select array_agg(seuil order by emission)=array[0,4]
+    from mpp_essai.mp_simules where cycle=dossier and phase='remplacement'),'8 h, avis puis H-4');
+  perform mpp_essai.proposer(pg_temp.ouvrir(j.personne),dossier,j.secondaire,0);
+  perform mpp_essai.trancher(direction,dossier,1,true);
+  perform mpp_essai.regler_delais(direction,2,48,24,90,true,false,array[24,4,12,2]);
+  perform pg_temp.avance(0);
+  perform pg_temp.avance(4);
+  perform pg_temp.avance(0);
+  perform pg_temp.verifier((select array_agg(seuil order by emission)=array[0,2]
+    from mpp_essai.mp_simules where cycle=dossier and phase='confirmation'),'6 h, avis puis H-2 malgré les nouveaux délais');
+end;
+$court$;
+rollback to savepoint avant_reglages;
+
+do $reprise$
+declare
+  direction bytea:=pg_temp.ouvrir(null);
+  j record;
+  dossier uuid;
+begin
+  select * into strict j from pg_temp.preparer(9,8,true);
+  perform mpp_essai.regler_delais(direction,1,48,24,90,false,false,array[12]);
+  dossier:=mpp_essai.depart(j.principal);
+  insert into mpp_essai.disponibilites(jeu,debut)
+    select j.principal,instant+interval '72 hours' from mpp_essai.horloge;
+  perform mpp_essai.proposer(pg_temp.ouvrir(j.personne),dossier,j.secondaire,0);
+  perform mpp_essai.trancher(direction,dossier,1,true);
+  perform pg_temp.avance(0,true);
+  perform pg_temp.avance(22,true);
+  perform pg_temp.verifier((select count(*)=1 from mpp_essai.mp_simules
+    where cycle=dossier and phase='confirmation'),'aucun envoi pendant la pause');
+  perform pg_temp.avance(0);
+  perform pg_temp.avance(0);
+  perform pg_temp.verifier((select array_agg(seuil order by emission)=array[0,12]
+    and bool_or(seuil=12 and texte like '%Délai restant, pause comprise · 2 h.') from mpp_essai.mp_simules
+    where cycle=dossier and phase='confirmation'),'H-12 rattrapé une fois avec le délai restant, H-2 désactivé');
+end;
+$reprise$;
+rollback to savepoint avant_reglages;
 release savepoint avant_reglages;
 \echo MPP-REGLAGES PASS autorisations, couverture de la pause, durees et rappels.

@@ -86,6 +86,23 @@ create table mpp_essai.jeux (
 );
 create unique index un_principal on mpp_essai.jeux(profil) where principal;
 
+-- Horloge commune aux dérogations, aux changements de principal et aux présences.
+-- Seul le banc de tests peut faire avancer cette horloge.
+create table mpp_essai.horloge (
+  singleton boolean primary key default true check(singleton),
+  instant timestamptz not null default '2030-01-02 08:00:00+01',
+  utile timestamptz not null default '2030-01-02 08:00:00+01',
+  pause boolean not null default false,
+  geler boolean not null default true,
+  silence boolean not null default true,
+  jours_conservation integer not null default 90 check(jours_conservation between 1 and 3650),
+  rappels integer[] not null default array[24,4,12,2]
+    check (rappels <@ array[24,4,12,2] and array_position(rappels,null) is null),
+  heures_remplacement integer not null default 48 check (heures_remplacement between 1 and 720),
+  heures_confirmation integer not null default 24 check (heures_confirmation between 1 and 720)
+);
+insert into mpp_essai.horloge default values;
+
 -- Chaque décision porte sur une révision précise du profil. Le grade normal
 -- est conservé pendant une dérogation et redevient applicable dès son terme.
 create table mpp_essai.decisions_grade (
@@ -100,6 +117,7 @@ create table mpp_essai.decisions_grade (
   par_joueur uuid references mpp_essai.profils,
   motif text not null check (motif ~ '[^[:space:]]' and char_length(motif)<=300),
   decidee_a timestamptz not null default clock_timestamp(),
+  debut_simule timestamptz not null,
   fin timestamptz,
   check (par_joueur is distinct from profil),
   check (par_admin=(par_joueur is null)),
@@ -175,7 +193,10 @@ from mpp_essai.profils p
 join mpp_essai.jeux j on j.profil=p.id and j.principal
 left join mpp_essai.decisions_grade d on d.profil=p.id and d.revision=p.revision
   and d.grade_wot=j.grade_wot and d.nature in ('temporaire','permanente')
-  and (d.fin is null or d.fin>clock_timestamp())
+  -- Le temps simulé peut raccourcir les droits, jamais prolonger la limite réelle.
+  -- Le gel des délais de réponse des joueurs ne prolonge pas un privilège.
+  and (d.fin is null or (d.fin>clock_timestamp() and
+    (select instant from mpp_essai.horloge)-d.debut_simule < d.fin-d.decidee_a))
 left join mpp_essai.liaisons l on l.profil=p.id
 where p.etat='actif';
 
@@ -416,6 +437,7 @@ declare
   accorde smallint;
   fonction_strateur boolean;
   instant timestamptz;
+  debut_simule timestamptz;
 begin
   if octet_length(p_session) is distinct from 32 then
     raise exception 'Session invalide' using errcode='P7101';
@@ -427,6 +449,7 @@ begin
      or (p_nature='retrait')<>(p_grade is null) or p_grade not between 1 and 11 then
     raise exception 'Décision de grade invalide' using errcode='22023';
   end if;
+  select h.instant into strict debut_simule from mpp_essai.horloge h for share;
   perform from mpp_essai.profils
     where id=p_profil or id=(select profil from mpp_essai.sessions where empreinte=sha256(p_session))
     order by id for update;
@@ -465,9 +488,9 @@ begin
         strateur=case when p_nature='promotion' then fonction_strateur else strateur end,
         revision=revision+1 where id=p_profil;
   insert into mpp_essai.decisions_grade(profil,revision,nature,grade_wot,grade,strateur,
-                                         par_admin,par_joueur,motif,decidee_a,fin)
+                                         par_admin,par_joueur,motif,decidee_a,debut_simule,fin)
     values(p_profil,cible.revision+1,p_nature,wot,accorde,fonction_strateur,
-           a.technique,a.profil,btrim(p_motif),instant,p_fin);
+           a.technique,a.profil,btrim(p_motif),instant,debut_simule,p_fin);
 end;
 $fonction$;
 

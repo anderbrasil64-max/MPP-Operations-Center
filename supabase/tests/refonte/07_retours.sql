@@ -50,8 +50,11 @@ begin
   end;
   update mpp_essai.horloge set jours_conservation=30;
   perform mpp_essai.avancer(depart_a+interval '30 days');
+  perform pg_temp.verifier((select not a_revoir and reexaminer_le=depart_a+interval '90 days'
+    from mpp_essai.conservation(admin_test) where profil=profil_test),'réexamen déjà prévu inchangé');
+  perform mpp_essai.avancer(depart_a+interval '90 days');
   perform pg_temp.verifier((select a_revoir from mpp_essai.conservation(admin_test)
-    where profil=profil_test),'échéance configurable sans suppression');
+    where profil=profil_test),'réexamen à échéance sans suppression');
   preuve_a:=pg_temp.attester('titulaire',4,profil_test,origine);
   preuve_b:=pg_temp.attester('retour',9,profil_test,origine);
   begin
@@ -96,7 +99,7 @@ begin
     raise exception 'usurpation d’une identité déjà associée';
   exception when sqlstate 'P7104' then null;
   end;
-  perform mpp_essai.avancer(depart_a+interval '32 days');
+  perform pg_temp.avance(48);
   demande:=mpp_essai.demander_retour(pg_temp.attester('titulaire',9,profil_test,origine),
     pg_temp.attester('retour',1,profil_test,rempla));
   begin

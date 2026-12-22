@@ -2,6 +2,46 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { creerRegistre } from "../parcours/registre.mjs";
 
+test("la dérogation Strateur expire sur la session ouverte, même après un premier saut de l’horloge", async () => {
+  const essais = await creerRegistre({ avecAdministration: true });
+  const { joueur, administration } = essais;
+  async function faire(acteur, action, options = {}, statut = 200) {
+    const reponse = await acteur.traiter({ action, ...options });
+    assert.equal(reponse.status, statut, action);
+    return reponse.body;
+  }
+  try {
+    await essais.synchroniser(9);
+    await faire(joueur, "wot");
+    await faire(joueur, "inscrire");
+    const [fiche] = (await faire(administration, "lire")).demandes;
+    const { membre } = await faire(administration, "valider", { id: fiche.id, grade: 9, strateur: false });
+    await essais.avancer(12);
+    const { version, wot, effectif } = membre;
+    await faire(administration, "grade", { version, wot, effectif, nature: "temporaire",
+      grade: 4, strateur: true, motif: "Remplacement fictif", jours: 1 });
+    await faire(joueur, "reconnexion");
+    await essais.avancer(23);
+    const avant = await faire(joueur, "lire");
+    assert.equal(avant.joueur.grade, 4);
+    assert.equal(avant.joueur.strateur, true);
+    assert.equal(avant.competition.gestion, true);
+    const regles = { revision: avant.competition.revision, ouverte: false, discord: true, portee: "competition" };
+    await essais.avancer(1);
+    // Utiliser directement la commande de l’ancien écran, avant toute actualisation.
+    await faire(joueur, "regles", regles, 403);
+    const apres = await faire(joueur, "lire");
+    assert.equal(apres.joueur.grade, 9);
+    assert.equal(apres.joueur.strateur, false);
+    assert.equal(apres.competition.gestion, false);
+    assert.ok(apres.competition.places.every(p => p.presents === undefined));
+    assert.equal(apres.competition.ouverte, true);
+    assert.equal((await faire(administration, "lire")).membre.effectif, 9);
+  } finally {
+    await essais.fermer();
+  }
+});
+
 test("premiers officiers, dérogations, révocation, changements de grade et rôle technique séparé", async () => {
   const essais = await creerRegistre({ avecAdministration: true });
   const { joueur, officier, administration } = essais;
