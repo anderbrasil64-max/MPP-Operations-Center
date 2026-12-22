@@ -8,6 +8,11 @@ const ressources = new Map([
   ["alpes.jpg", ["images/mpp-alpes.jpg", "image/jpeg"]]
 ]);
 
+// Même liste fermée pour les tests du rendu et pour le serveur local.
+export function ressource(nom) {
+  return ressources.get(nom);
+}
+
 // Uniquement dans cet onglet de test. L'onglet n'obtient ni sélecteur d'acteur
 // ni référence au simulateur. Toute requête extérieure à la maquette est bloquée.
 export async function ouvrirOnglet(page, session) {
@@ -24,7 +29,7 @@ export async function ouvrirOnglet(page, session) {
       const rep = await session.traiter(message);
       return route.fulfill({ status: rep.status, json: rep.body });
     }
-    const asset = ressources.get(nom);
+    const asset = ressource(nom);
     if (!asset || requete.method() !== "GET") return route.abort();
     return route.fulfill({
       path: asset[0], contentType: asset[1],

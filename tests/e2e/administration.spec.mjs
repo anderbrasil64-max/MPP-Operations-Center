@@ -1,23 +1,56 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
-import { creerRegistre } from "../parcours/registre.mjs";
-import { ouvrirOnglet } from "../parcours/onglet.mjs";
+import { demarrerPreproduction } from "../preproduction/serveur.mjs";
+
+// Le canal HTTP du pilote ne doit pas figurer dans les traces Playwright.
+test.use({ trace: "off", serviceWorkers: "block" });
 
 const require = createRequire(import.meta.url);
 const cliquer = (page, name) => page.getByRole("button", { name, exact: true }).click();
 const statut = (page, texte) => expect(page.getByRole("status")).toHaveText(texte);
 
+test("préproduction locale, une URL partagée ne transmet pas les droits de l’administrateur", async ({ page, context }) => {
+  test.setTimeout(90000);
+  const essai = await demarrerPreproduction();
+  try {
+    const admin = await context.newPage();
+    await Promise.all([essai.joueur.ouvrir(page), essai.administration.ouvrir(admin)]);
+    await expect(admin.getByText("Délais et rappels")).toBeVisible();
+    expect(page.url()).toBe(admin.url());
+    expect(await admin.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie.length]))
+      .toEqual([0, 0, 0]);
+    expect((await context.cookies()).length).toBe(0);
+
+    // Ouvrir la même adresse dans le même contexte, sans identité attribuée par le pilote.
+    const visiteur = await context.newPage();
+    await visiteur.goto(admin.url());
+    await expect(visiteur.getByRole("alert")).toHaveText("Session de simulation terminée.");
+    await expect(visiteur.locator("main")).toBeEmpty();
+    await expect(page.getByText("Délais et rappels")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Simuler la connexion Wargaming" })).toBeVisible();
+
+    essai.administration.revoquer();
+    await cliquer(admin, "Actualiser");
+    await expect(admin.getByRole("alert")).toHaveText("Session de simulation terminée.");
+    await expect(admin.locator("main")).toBeEmpty();
+    await cliquer(page, "Simuler la connexion Wargaming");
+    await expect(page.getByRole("button", { name: "Envoyer ma demande" })).toBeVisible();
+  } finally {
+    await essai.fermer();
+  }
+});
+
 test("administration séparée, premier officier, délais et suspension", async ({ page, context, request }) => {
   test.setTimeout(90000);
   expect((await request.get("/tests/parcours/administration.mjs")).status()).toBe(404);
-  const essai = await creerRegistre({ avecAdministration: true });
+  const essai = await demarrerPreproduction();
   try {
     await essai.synchroniser(3);
     const chef = await context.newPage();
     const admin = await context.newPage();
     await admin.addInitScript({ path: require.resolve("axe-core/axe.min.js") });
-    await Promise.all([ouvrirOnglet(page, essai.joueur), ouvrirOnglet(chef, essai.officier),
-      ouvrirOnglet(admin, essai.administration)]);
+    await Promise.all([essai.joueur.ouvrir(page), essai.officier.ouvrir(chef),
+      essai.administration.ouvrir(admin)]);
     await expect(admin.locator(".compteurs strong")).toHaveText(["1", "1", "0"]);
     await expect(chef.getByText("Administration privée")).toHaveCount(0);
     await expect(page.getByText("Délais et rappels")).toHaveCount(0);
@@ -76,7 +109,7 @@ test("administration séparée, premier officier, délais et suspension", async 
 
 test("délais courts, pause sans gel et rappels uniques dans l’historique du joueur", async ({ page, context }) => {
   test.setTimeout(90000);
-  const essai = await creerRegistre({ avecAdministration: true });
+  const essai = await demarrerPreproduction();
   const messages = page.locator(".historique article strong");
   const voir = texte => expect(page.getByText(texte, { exact: true })).toBeVisible();
   try {
@@ -84,23 +117,23 @@ test("délais courts, pause sans gel et rappels uniques dans l’historique du j
     await essai.synchroniser(9);
     for (const [type, actions] of [["compte", ["wot", "inscrire"]], ["discord", ["verifier", "lier"]],
       ["secondaire", ["secondaire"]]]) {
-      for (const action of actions) expect((await essai.joueur.traiter({ action })).status).toBe(200);
-      const { demandes } = (await essai.officier.traiter({ action: "lire" })).body;
+      for (const action of actions) expect((await essai.joueur.envoyer({ action })).status).toBe(200);
+      const { demandes } = (await essai.officier.envoyer({ action: "lire" })).body;
       const { id } = demandes.find(d => d.type === type);
       const choix = type === "compte" ? { grade: 9, strateur: false } : {};
-      expect((await essai.officier.traiter({ action: "valider", id, ...choix })).status).toBe(200);
-      if (type === "compte") expect((await essai.joueur.traiter({ action: "reconnexion" })).status).toBe(200);
+      expect((await essai.officier.envoyer({ action: "valider", id, ...choix })).status).toBe(200);
+      if (type === "compte") expect((await essai.joueur.envoyer({ action: "reconnexion" })).status).toBe(200);
     }
 
     const admin = await context.newPage();
-    await ouvrirOnglet(admin, essai.administration);
+    await essai.administration.ouvrir(admin);
     await admin.getByLabel("Remplacement du principal en heures").fill("8");
     await admin.getByLabel("Reconfirmation en heures").fill("6");
     await admin.getByLabel("Geler les délais de réponse pendant la pause").uncheck();
     await cliquer(admin, "Enregistrer les délais");
     await statut(admin, "Délais enregistrés.");
     await essai.depart();
-    await ouvrirOnglet(page, essai.joueur);
+    await essai.joueur.ouvrir(page);
     await cliquer(page, "Simuler la reconnexion WoT");
     await voir("8 h");
     await expect(messages).toHaveText(["Principal · Avis"]);
@@ -134,7 +167,7 @@ test("délais courts, pause sans gel et rappels uniques dans l’historique du j
 
 test("Strateur temporaire, expiration pendant une pause et promotion WoT validée", async ({ page, context }) => {
   test.setTimeout(90000);
-  const essai = await creerRegistre({ avecAdministration: true });
+  const essai = await demarrerPreproduction();
   const grade = nom => expect(page.getByText(nom, { exact: true })).toBeVisible();
   const decision = async acteur => {
     await acteur.getByLabel("Motif de la décision").fill("Affectation fictive");
@@ -148,7 +181,7 @@ test("Strateur temporaire, expiration pendant une pause et promotion WoT validé
     await essai.synchroniser(9);
     const chef = await context.newPage();
     const admin = await context.newPage();
-    await Promise.all([ouvrirOnglet(page, essai.joueur), ouvrirOnglet(chef, essai.officier)]);
+    await Promise.all([essai.joueur.ouvrir(page), essai.officier.ouvrir(chef)]);
     await cliquer(page, "Simuler la connexion Wargaming");
     await cliquer(page, "Envoyer ma demande");
     await expect(page.getByRole("heading", { name: "Demande envoyée" })).toBeVisible();
@@ -157,7 +190,7 @@ test("Strateur temporaire, expiration pendant une pause et promotion WoT validé
     await statut(chef, "Compte validé.");
     await expect(chef.getByLabel("Grade exceptionnel")).toHaveCount(0);
 
-    await ouvrirOnglet(admin, essai.administration);
+    await essai.administration.ouvrir(admin);
     await expect(admin.getByLabel("Décision sur le grade")).toHaveValue("temporaire");
     await expect(admin.getByLabel("Durée de la dérogation en jours")).toHaveValue("1");
     const choix = admin.getByLabel("Grade exceptionnel");

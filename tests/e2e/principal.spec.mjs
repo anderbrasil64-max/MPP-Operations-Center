@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
-import { creerRegistre } from "../parcours/registre.mjs";
-import { ouvrirOnglet } from "../parcours/onglet.mjs";
+import { demarrerPreproduction } from "../preproduction/serveur.mjs";
+
+// Le canal HTTP du pilote ne doit pas figurer dans les traces Playwright.
+test.use({ trace: "off", serviceWorkers: "block" });
 
 const require = createRequire(import.meta.url);
 const cliquer = (page, name) => page.getByRole("button", { name, exact: true }).click();
@@ -28,11 +30,11 @@ test("WoT, validation, secondaire, principal et présences sur le modèle SQL pr
   for (const chemin of ["/tests/parcours/registre.mjs", "/supabase/tests/refonte/04_principal.sql"]) {
     expect((await request.get(chemin)).status()).toBe(404);
   }
-  const essai = await creerRegistre();
+  const essai = await demarrerPreproduction();
   try {
     const chef = await context.newPage();
     await Promise.all([page, chef].map(p => p.addInitScript({ path: require.resolve("axe-core/axe.min.js") })));
-    await Promise.all([ouvrirOnglet(page, essai.joueur), ouvrirOnglet(chef, essai.officier)]);
+    await Promise.all([essai.joueur.ouvrir(page), essai.officier.ouvrir(chef)]);
     await cliquer(page, "Simuler la connexion Wargaming");
     await cliquer(page, "Envoyer ma demande");
     await titre(page, "Demande envoyée");
@@ -94,7 +96,7 @@ test("WoT, validation, secondaire, principal et présences sur le modèle SQL pr
     await essai.avancer(12, true);
     await cliquer(page, "Actualiser");
     await titre(page, "Simulation en pause");
-    expect((await essai.joueur.traiter({ action: "reconfirmer" })).status).toBe(409);
+    expect((await essai.joueur.envoyer({ action: "reconfirmer" })).status).toBe(409);
     await essai.avancer(24);
     await cliquer(page, "Actualiser");
     await texte(page, "12 h");
@@ -111,7 +113,7 @@ test("WoT, validation, secondaire, principal et présences sur le modèle SQL pr
       await cliquer(page, "Actualiser");
       await titre(page, "Délai de réponse écoulé");
       await expect(page.getByText("Annulée", { exact: true })).toHaveCount(2);
-      expect((await essai.joueur.traiter({ action: "reconfirmer" })).status).toBe(409);
+      expect((await essai.joueur.envoyer({ action: "reconfirmer" })).status).toBe(409);
     } else {
       await page.keyboard.press("Tab");
       const nom = doublon ? "Garder mes inscriptions et confirmer le reste" : "Reconfirmer mes présences";

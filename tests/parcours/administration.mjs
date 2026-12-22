@@ -32,18 +32,19 @@ export function administration(vue, { element, bouton, ligne, envoyer }) {
     return zone;
   }
 
-  if (vue.suivi) {
+  for (const suivi of vue.suivis || []) {
     const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
-    const bloc = panneau("Dossier suspendu · " + vue.suivi.pseudo);
-    bloc.append(ligne("Réexamen prévu", date.format(new Date(vue.suivi.reexaminer_le))),
-      element("p", vue.suivi.a_revoir ? "Dossier à examiner. Aucune suppression automatique." :
+    const bloc = panneau("Dossier suspendu · " + suivi.pseudo);
+    bloc.append(ligne("Réexamen prévu", date.format(new Date(suivi.reexaminer_le))),
+      element("p", suivi.a_revoir ? "Dossier à examiner. Aucune suppression automatique." :
         "Le joueur peut demander une réactivation après vérification de ses comptes."));
   }
 
-  if (vue.membre) {
-    const p = vue.membre;
-    const donnees = { version: p.version, wot: p.wot, effectif: p.effectif };
-    const bloc = panneau("Gestion du grade · " + p.pseudo);
+  for (const p of vue.membres) {
+    const donnees = { cible: p.cible, version: p.version, wot: p.wot, effectif: p.effectif };
+    const titre = "Gestion du grade · " + p.pseudo;
+    const bloc = panneau(titre);
+    bloc.setAttribute("aria-label", titre);
     bloc.append(ligne("Grade en vigueur", vue.grades[p.effectif]), ligne("Rang WoT vérifié", vue.grades[p.wot]));
     const actions = element("select");
     const choix = element("label", "Décision sur le grade");

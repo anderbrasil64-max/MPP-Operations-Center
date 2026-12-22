@@ -15,10 +15,10 @@ test("la dérogation Strateur expire sur la session ouverte, même après un pre
     await faire(joueur, "wot");
     await faire(joueur, "inscrire");
     const [fiche] = (await faire(administration, "lire")).demandes;
-    const { membre } = await faire(administration, "valider", { id: fiche.id, grade: 9, strateur: false });
+    const { membres: [membre] } = await faire(administration, "valider", { id: fiche.id, grade: 9, strateur: false });
     await essais.avancer(12);
-    const { version, wot, effectif } = membre;
-    await faire(administration, "grade", { version, wot, effectif, nature: "temporaire",
+    const { cible, version, wot, effectif } = membre;
+    await faire(administration, "grade", { cible, version, wot, effectif, nature: "temporaire",
       grade: 4, strateur: true, motif: "Remplacement fictif", jours: 1 });
     await faire(joueur, "reconnexion");
     await essais.avancer(23);
@@ -36,7 +36,7 @@ test("la dérogation Strateur expire sur la session ouverte, même après un pre
     assert.equal(apres.competition.gestion, false);
     assert.ok(apres.competition.places.every(p => p.presents === undefined));
     assert.equal(apres.competition.ouverte, true);
-    assert.equal((await faire(administration, "lire")).membre.effectif, 9);
+    assert.equal((await faire(administration, "lire")).membres[0].effectif, 9);
   } finally {
     await essais.fermer();
   }
@@ -52,13 +52,13 @@ test("premiers officiers, dérogations, révocation, changements de grade et rô
     if (acteur !== administration) {
       assert.equal(rep.body.delais, undefined);
       assert.equal(rep.body.technique, undefined);
-      assert.equal(rep.body.suivi, undefined);
+      assert.equal(rep.body.suivis, undefined);
     }
     return rep.body;
   }
   const lire = acteur => faire(acteur, "lire");
-  function cible({ membre: { version, wot, effectif } }) {
-    return { version, wot, effectif };
+  function cible({ membres: [{ cible, version, wot, effectif }] }) {
+    return { cible, version, wot, effectif };
   }
   try {
     const initial = await lire(administration);
@@ -86,7 +86,7 @@ test("premiers officiers, dérogations, révocation, changements de grade et rô
     await faire(officier, "grade", derogation, 403);
     await faire(administration, "grade", { ...derogation, motif: "  " }, 400);
     const derogee = await faire(administration, "grade", derogation);
-    assert.equal(derogee.membre.effectif, 2);
+    assert.equal(derogee.membres[0].effectif, 2);
     await faire(administration, "grade", derogation, 409);
     assert.equal((await lire(joueur)).reconnexion, true);
     assert.equal((await faire(joueur, "reconnexion")).joueur.grade, 2);
@@ -116,10 +116,10 @@ test("premiers officiers, dérogations, révocation, changements de grade et rô
     const membre = cible(await lire(administration));
     await faire(officier, "suspension", membre, 403);
     const suspendu = await faire(administration, "suspension", membre);
-    assert.equal(suspendu.suivi.a_revoir, false);
+    assert.equal(suspendu.suivis[0].a_revoir, false);
     assert.deepEqual(suspendu.stats, [1, 1, 0]);
     await essais.avancer(15 * 24);
-    assert.equal((await lire(administration)).suivi.a_revoir, true);
+    assert.equal((await lire(administration)).suivis[0].a_revoir, true);
     assert.equal((await lire(joueur)).suspension, true);
     await faire(joueur, "retour");
     const [retour] = (await lire(officier)).demandes;

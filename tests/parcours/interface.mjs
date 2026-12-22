@@ -87,12 +87,12 @@ function blocCompte(titre, description) {
 
 function compteSecondaire(s) {
   const section = element("section", undefined, "panneau");
-  section.append(element("h2", "Compte secondaire"), ligne("Identité WoT simulée", "Sommet"));
+  section.append(element("h2", "Compte secondaire"), ligne("Identité WoT simulée", s.pseudo));
   if (s.statut === "validee") section.append(element("p", "Secondaire validé. Tes droits restent ceux de ton principal."));
   else if (s.statut === "attente") section.append(element("p", "Validation du secondaire en attente."));
   else {
     if (s.motif) section.append(ligne("Motif du refus", s.motif));
-    section.append(bouton("Demander l’ajout de Sommet", () => envoyer({ action: "secondaire" }), "accent"));
+    section.append(bouton("Demander l’ajout de " + s.pseudo, () => envoyer({ action: "secondaire" }), "accent"));
   }
   main.append(section);
 }
@@ -290,7 +290,7 @@ function file(vue) {
   const choix = element("div", undefined, "actions");
   const liste = element("div", undefined, "liste");
   const categories = [["compte", "Comptes"], ["discord", "Discord"]];
-  if (vue.revue) categories.push(["secondaire", "Secondaires"], ["principal", "Principaux"], ["retour", "Réexamens"]);
+  if (vue.revue || vue.membres) categories.push(["secondaire", "Secondaires"], ["principal", "Principaux"], ["retour", "Réexamens"]);
   for (const [type, nom] of categories) {
     const demandes = vue.demandes.filter(d => d.type === type);
     const b = bouton(nom + " (" + demandes.length + ")", () => {
@@ -427,7 +427,7 @@ async function envoyer(message, confirmation = "") {
       if (vue.secondaire) compteSecondaire(vue.secondaire);
     }
     if (!vue.pause && vue.demandes) file(vue);
-    if (!vue.pause && (vue.membre || vue.delais)) main.append(administration(vue, { element, bouton, ligne, envoyer }));
+    if (!vue.pause && (vue.membres?.length || vue.delais)) main.append(administration(vue, { element, bouton, ligne, envoyer }));
     if (!vue.pause && vue.competition) competition(vue.competition, coupeOuverte);
     avis.textContent = confirmation;
   } catch {
@@ -439,7 +439,7 @@ async function envoyer(message, confirmation = "") {
     enCours = false;
     const cible = erreur.textContent ? erreur : actionCoupe ?
       main.querySelector(message.action === "presence" ? "#date-" + message.index : ".coupe summary") :
-      main.querySelector(confirmation ? ".file h1, .file h2" : "h1");
+      main.querySelector(confirmation && vue.revue ? ".file h1" : "h1");
     if (cible) {
       cible.tabIndex = -1;
       cible.focus();

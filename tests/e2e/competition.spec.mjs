@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
-import { creerRegistre } from "../parcours/registre.mjs";
-import { ouvrirOnglet } from "../parcours/onglet.mjs";
+import { demarrerPreproduction } from "../preproduction/serveur.mjs";
+
+// Le canal HTTP du pilote ne doit pas figurer dans les traces Playwright.
+test.use({ trace: "off", serviceWorkers: "block" });
 
 const require = createRequire(import.meta.url);
 const cliquer = (page, name) => page.getByRole("button", { name, exact: true }).click();
@@ -10,11 +12,11 @@ const statut = (page, texte) => expect(page.getByRole("status")).toHaveText(text
 test("compétition, choix du compte, modification concurrente et signalement Discord", async ({ page, context, request }) => {
   test.setTimeout(90000);
   expect((await request.get("/supabase/tests/refonte/08_competitions.sql")).status()).toBe(404);
-  const essai = await creerRegistre();
+  const essai = await demarrerPreproduction();
   try {
     const chef = await context.newPage();
     await Promise.all([page, chef].map(p => p.addInitScript({ path: require.resolve("axe-core/axe.min.js") })));
-    await Promise.all([ouvrirOnglet(page, essai.joueur), ouvrirOnglet(chef, essai.officier)]);
+    await Promise.all([essai.joueur.ouvrir(page), essai.officier.ouvrir(chef)]);
     await expect(page.locator("summary")).toHaveCount(0);
     await cliquer(page, "Simuler la connexion Wargaming");
     await cliquer(page, "Envoyer ma demande");

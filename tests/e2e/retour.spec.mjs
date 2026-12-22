@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
-import { creerRegistre } from "../parcours/registre.mjs";
-import { ouvrirOnglet } from "../parcours/onglet.mjs";
+import { demarrerPreproduction } from "../preproduction/serveur.mjs";
+
+// Le canal HTTP du pilote ne doit pas figurer dans les traces Playwright.
+test.use({ trace: "off", serviceWorkers: "block" });
 
 const require = createRequire(import.meta.url);
 const cliquer = (page, name) => page.getByRole("button", { name, exact: true }).click();
@@ -19,11 +21,11 @@ async function accessible(page) {
 
 test("suspension, refus, réactivation et dossier hors délai sans secondaire", async ({ page, context }) => {
   test.setTimeout(120000);
-  const essai = await creerRegistre();
+  const essai = await demarrerPreproduction();
   try {
     const chef = await context.newPage();
     await Promise.all([page, chef].map(p => p.addInitScript({ path: require.resolve("axe-core/axe.min.js") })));
-    await Promise.all([ouvrirOnglet(page, essai.joueur), ouvrirOnglet(chef, essai.officier)]);
+    await Promise.all([essai.joueur.ouvrir(page), essai.officier.ouvrir(chef)]);
     await cliquer(page, "Simuler la connexion Wargaming");
     await cliquer(page, "Envoyer ma demande");
     await voir(page, "Demande envoyée");
@@ -98,12 +100,12 @@ test("suspension, refus, réactivation et dossier hors délai sans secondaire", 
 
 test("un réserviste peut redemander sa liaison Discord annulée par une suspension", async ({ page, context }) => {
   test.setTimeout(90000);
-  const essai = await creerRegistre({ avecAdministration: true });
+  const essai = await demarrerPreproduction();
   try {
     await essai.synchroniser(11);
     const chef = await context.newPage();
-    await ouvrirOnglet(page, essai.joueur);
-    await ouvrirOnglet(chef, essai.officier);
+    await essai.joueur.ouvrir(page);
+    await essai.officier.ouvrir(chef);
     await cliquer(page, "Simuler la connexion Wargaming");
     await cliquer(page, "Envoyer ma demande");
     await voir(page, "Demande envoyée");
@@ -122,14 +124,18 @@ test("un réserviste peut redemander sa liaison Discord annulée par une suspens
       await voir(chef, "Discord (1)");
     }
     await demanderLiaison();
-    const [ancienne] = (await essai.officier.traiter({ action: "lire" })).body.demandes;
+    const [ancienne] = (await essai.officier.envoyer({ action: "lire" })).body.demandes;
     await essai.suspendre();
     await cliquer(page, "Actualiser");
     await voir(page, "Compte suspendu");
     await cliquer(chef, "Actualiser");
     await voir(chef, "Discord (0)");
 
-    const aRevoir = async () => (await essai.administration.traiter({ action: "lire" })).body.suivi.a_revoir;
+    const aRevoir = async () => {
+      const { suivis } = (await essai.administration.envoyer({ action: "lire" })).body;
+      expect(suivis.map(s => s.pseudo)).toEqual(["Alpin"]);
+      return suivis[0].a_revoir;
+    };
     for (const heures of [720, 720, 719]) await essai.avancer(heures);
     expect(await aRevoir()).toBe(false);
     await essai.avancer(1);
@@ -145,10 +151,10 @@ test("un réserviste peut redemander sa liaison Discord annulée par une suspens
     await voir(page, "Réserviste");
     await expect(page.getByRole("button", { name: "Simuler la vérification Discord" })).toBeVisible();
     await expect(page.getByText("Identité Discord")).toHaveCount(0);
-    expect((await essai.joueur.traiter({ action: "lier" })).status).toBe(409);
+    expect((await essai.joueur.envoyer({ action: "lier" })).status).toBe(409);
 
     await demanderLiaison();
-    expect((await essai.officier.traiter({ action: "valider", id: ancienne.id })).status).toBe(409);
+    expect((await essai.officier.envoyer({ action: "valider", id: ancienne.id })).status).toBe(409);
     await cliquer(chef, "Discord (1)");
     await cliquer(chef, "Valider la liaison");
     await voir(chef, "Liaison validée.");

@@ -2,11 +2,10 @@
 // Les transitions temporelles appartiennent au terminal, jamais aux formulaires.
 import { createInterface } from "node:readline";
 import { chromium } from "@playwright/test";
-import { creerRegistre } from "./registre.mjs";
-import { ouvrirOnglet } from "./onglet.mjs";
+import { demarrerPreproduction } from "../preproduction/serveur.mjs";
 
 const controle = process.argv.includes("--verifier");
-const essai = await creerRegistre({ avecAdministration: true });
+const essai = await demarrerPreproduction();
 let navigateur;
 let terminal;
 try {
@@ -15,37 +14,45 @@ try {
   const joueur = await contexte.newPage();
   const officier = await contexte.newPage();
   const administration = await contexte.newPage();
-  const pages = [joueur, officier, administration];
+  const coequipier = await contexte.newPage();
+  const pages = [joueur, officier, administration, coequipier];
   await Promise.all([
-    ouvrirOnglet(joueur, essai.joueur),
-    ouvrirOnglet(officier, essai.officier),
-    ouvrirOnglet(administration, essai.administration)
+    essai.joueur.ouvrir(joueur),
+    essai.officier.ouvrir(officier),
+    essai.administration.ouvrir(administration),
+    essai.coequipier.ouvrir(coequipier)
   ]);
   await joueur.bringToFront();
   if (controle) {
     await administration.getByRole("heading", { name: "Délais et rappels" }).waitFor();
-    console.info("Les trois onglets sont prêts. Fin de la vérification hors ligne.");
+    await joueur.getByText("Alpin", { exact: true }).waitFor();
+    await coequipier.getByText("Aurore", { exact: true }).waitFor();
+    await officier.getByText("Guide · Officier du personnel").waitFor();
+    console.info("Préproduction locale vérifiée. Quatre onglets dont deux joueurs distincts.");
   } else await interagir(pages);
 } finally {
   terminal?.close();
-  await navigateur?.close();
-  await essai.fermer();
+  try { await navigateur?.close(); } finally { await essai.fermer(); }
 }
 
 async function interagir(pages) {
-  console.info("Onglet 1 · joueur. Onglet 2 · officier. Onglet 3 · administration. Actualise après chaque décision.");
+  console.info("1 · Alpin    2 · Guide    3 · Administration    4 · Aurore");
+  console.info("Actualise les onglets après chaque décision. Pour le second joueur, tape aurore rang 3, aurore depart ou aurore suspendre.");
   console.info("Tape rang 3 avant la première demande pour simuler un officier du personnel. Après validation, rang 9 simule une rétrogradation.");
   console.info("Après validation du secondaire, tape depart. Puis +12 pour avancer de 12 h, pause ou reprise.");
-  console.info("La commande doublon simule un départ avec conflit. Ferme les trois onglets pour terminer.");
+  console.info("La commande doublon simule un départ avec conflit. Ferme les quatre onglets pour terminer.");
   terminal = createInterface({ input: process.stdin });
   let pause = false;
   terminal.on("line", async ligne => {
-    const ordre = ligne.trim();
+    const texte = ligne.trim().toLowerCase();
+    const cible = texte.startsWith("aurore ") ? 1 : 0;
+    const ordre = cible ? texte.slice(7).trim() : texte;
     try {
-      if (ordre === "depart") await essai.depart();
-      else if (ordre === "doublon") await essai.depart(true);
-      else if (/^rang (?:[1-9]|10|11)$/.test(ordre)) await essai.synchroniser(Number(ordre.slice(5)));
-      else if (ordre === "suspendre") await essai.suspendre();
+      if (ordre === "depart") await essai.depart(false, cible);
+      else if (ordre === "doublon") await essai.depart(true, cible);
+      else if (/^rang (?:[1-9]|10|11)$/.test(ordre)) await essai.synchroniser(Number(ordre.slice(5)), cible);
+      else if (ordre === "suspendre") await essai.suspendre(cible);
+      else if (cible) return console.info("Horloge commune aux deux joueurs. Tape la commande seule.");
       else if (ordre === "pause" || ordre === "reprise") {
         await essai.avancer(0, ordre === "pause");
         pause = ordre === "pause";

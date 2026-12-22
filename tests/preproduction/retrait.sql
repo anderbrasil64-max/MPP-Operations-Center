@@ -1,0 +1,28 @@
+-- Retirer seulement les accès du banc local. Les tables restent en place.
+begin;
+set local search_path = '';
+do $retrait$
+declare p record;
+begin
+  if current_database() !~ '^mpp_comptes_[0-9]+_[a-f0-9]{10}$'
+     or current_user <> 'postgres' or current_user <> session_user
+     or to_regnamespace('supabase_migrations') is not null
+     or to_regnamespace('cron') is not null or to_regnamespace('net') is not null
+     or not exists(select from public.joueurs where pseudo='Fixture Player')
+     or not exists(select from pg_roles where rolname='mpp_serveur_essai'
+       and not rolcanlogin and not rolsuper and not rolbypassrls) then
+    raise exception 'Retrait réservé au banc local';
+  end if;
+  for p in select polrelid::regclass as cible,polname from pg_policy
+    where polrelid in (select oid from pg_class where relnamespace='mpp_essai'::regnamespace)
+      and polroles=array['mpp_serveur_essai'::regrole::oid]
+      and polname in ('lecture_banc','ajout_banc','modification_banc') loop
+    execute format('drop policy %I on %s',p.polname,p.cible);
+  end loop;
+end;
+$retrait$;
+revoke all on all tables in schema mpp_essai from mpp_serveur_essai;
+revoke all on all functions in schema mpp_essai from mpp_serveur_essai;
+revoke all on schema mpp_essai from mpp_serveur_essai;
+drop role mpp_serveur_essai;
+commit;
