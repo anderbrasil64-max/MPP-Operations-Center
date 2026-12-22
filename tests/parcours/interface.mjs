@@ -439,7 +439,7 @@ async function envoyer(message, confirmation = "") {
     enCours = false;
     const cible = erreur.textContent ? erreur : actionCoupe ?
       main.querySelector(message.action === "presence" ? "#date-" + message.index : ".coupe summary") :
-      main.querySelector(confirmation && vue.revue ? ".file h1" : "h1");
+      main.querySelector("h1");
     if (cible) {
       cible.tabIndex = -1;
       cible.focus();

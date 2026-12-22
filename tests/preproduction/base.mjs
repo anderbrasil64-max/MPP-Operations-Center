@@ -51,7 +51,7 @@ async function executer(db, sql, etape) {
 }
 
 // Conserver seulement les empreintes des lignes fictives, dans un ordre stable.
-async function empreintes(db) {
+export async function empreintes(db) {
   const { rows } = await db.query("select format('%I.%I',schemaname,tablename) as nom from pg_tables " +
     "where schemaname in ('public','app_private') order by 1");
   const etat = new Map();

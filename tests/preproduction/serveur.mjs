@@ -57,8 +57,8 @@ async function servir(req, res, origine, sessions) {
   return json(res, rep.status, rep.body);
 }
 
-export async function demarrerPreproduction() {
-  const registre = await creerRegistre({ avecAdministration: true, preproduction: true });
+export async function demarrerPreproduction(fabrique) {
+  const registre = await creerRegistre({ avecAdministration: true, preproduction: true, fabrique });
   const sessions = new Map();
   let origine;
   const serveur = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, (req, res) => {

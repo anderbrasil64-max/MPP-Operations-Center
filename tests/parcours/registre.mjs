@@ -3,6 +3,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { baseIntegree, baseJetableVide, chargerModele } from "../preproduction/base.mjs";
 import { grades } from "./service.mjs";
+import { transactions } from "../preproduction/transactions.mjs";
 
 export async function baseJetable() {
   const db = await baseJetableVide();
@@ -166,6 +167,7 @@ async function vueJoueur(tx, etat, pause) {
   if (p && !["actif", "attente", "refuse"].includes(p.etat)) throw rejet(403);
   const actif = p?.etat === "actif";
   const dernier = async nature => {
+    if (!etat.profil) return undefined;
     const demande = await ligne(tx, "select etat,motif from mpp_essai.demandes " +
       "where profil=$1 and nature=$2 order by creee_a desc limit 1", etat.profil, nature);
     // Après suspension, exiger une nouvelle preuve sans réafficher un ancien refus.
@@ -204,7 +206,7 @@ async function vueJoueur(tx, etat, pause) {
     "where profil=$1 and phase='confirmation'", etat.profil);
   // Référence locale liée à la révision du titulaire. Un double clic sur un
   // dossier ne doit jamais confirmer la demande suivante à sa place.
-  const dossier = reference(etat, { nature: "choix", id: c.id, version: p.version, titulaire: etat.profil });
+  const dossier = etat.references.retenir({ nature: "choix", id: c.id, version: p.version, titulaire: etat.profil });
   vue.changement = { phase: c.phase, minutes: c.minutes, tentative: c.tentative,
     dossier, restants,
     ancien: nomJeu(etat, c.ancien), cible: nomJeu(etat, autreJeu(etat, p)), retour,
@@ -215,7 +217,7 @@ async function vueJoueur(tx, etat, pause) {
 async function revue(tx, groupe, cle) {
   const { grade, profil, technique } = await ligne(tx, "select * from mpp_essai.identifier($1)", cle);
   if (!technique && (!profil || grade > 3)) throw rejet(403);
-  const { membres, presences, lies } = await ligne(tx, "select * from mpp_essai.statistiques");
+  const { membres, presences, lies } = await ligne(tx, "select membres::int, presences::int, lies::int from mpp_essai.statistiques");
   const dossiers = [];
   const gestion = { membres: [] };
   if (technique) {
@@ -230,7 +232,7 @@ async function revue(tx, groupe, cle) {
         (grade < p.wot && grade < p.effectif && p.wot < p.effectif))) {
       // Référence stable pour un seul profil et une seule révision. Deux
       // joueurs du même grade peuvent avoir des versions identiques.
-      const cible = reference(groupe, { nature: "membre", id: etat.profil, version: p.version });
+      const cible = groupe.references.retenir({ nature: "membre", id: etat.profil, version: p.version });
       gestion.membres.push({ cible, pseudo: nomJeu(etat, p.sujet), version: p.version, wot: p.wot, effectif: p.effectif });
     }
     if (technique && p.etat === "suspendu") {
@@ -252,7 +254,7 @@ async function revue(tx, groupe, cle) {
     for (const d of rows) {
       if (!technique && grade >= Math.min(p.grade, p.wot, p.effectif ?? 11, d.grade_wot ?? 11)) continue;
       // Référence locale de l'écran. Les clés SQL restent dans le banc de tests.
-      const id = reference(groupe, { ...d, titulaire: etat.profil });
+      const id = groupe.references.retenir({ ...d, titulaire: etat.profil });
       const fiche = { id, type: d.nature, pseudo: nomJeu(etat, p.sujet), wot: p.wot, grade: p.grade };
       if (d.nature === "discord") fiche.alias = etat.discordSimule;
       if (["secondaire", "principal", "retour"].includes(d.nature)) {
@@ -266,12 +268,6 @@ async function revue(tx, groupe, cle) {
   }
   return { demandes: dossiers, stats: [membres, presences, lies], ...gestion,
     ...(technique ? { technique: true } : {}) };
-}
-
-function reference(groupe, entree) {
-  const index = groupe.references.findIndex(r => r.nature === entree.nature && r.id === entree.id &&
-    r.version === entree.version && r.tentative === entree.tentative && r.titulaire === entree.titulaire);
-  return index < 0 ? groupe.references.push(entree) : index + 1;
 }
 
 function titulaire(groupe, profil) {
@@ -326,7 +322,7 @@ async function actionJoueur(tx, etat, m) {
       if (!c) throw rejet(409);
       if (m.action === "proposer" && !await ligne(tx, "select 1 from mpp_essai.jeux where sujet=$1 " +
         "and profil=$2 and not principal and dans_clan", autreJeu(etat, p), etat.profil)) throw rejet(403);
-      const ref = Number.isSafeInteger(m.dossier) && etat.references[m.dossier - 1];
+      const ref = Number.isSafeInteger(m.dossier) && etat.references.lire(m.dossier);
       if (!ref || ref.nature !== "choix" || ref.titulaire !== etat.profil || ref.id !== c.id || ref.version !== p.version) throw rejet(409);
       if (m.action === "proposer") {
         if (!Number.isSafeInteger(m.tentative) || m.tentative !== c.tentative) throw rejet(409);
@@ -351,7 +347,7 @@ async function actionOfficier(tx, groupe, m, cle) {
   if (m.action === "grade" || m.action === "suspension") {
     const { technique } = await ligne(tx, "select technique from mpp_essai.identifier($1)", cle);
     if (!technique && (m.action !== "grade" || m.nature !== "promotion")) throw rejet(403);
-    const ref = Number.isSafeInteger(m.cible) && groupe.references[m.cible - 1];
+    const ref = Number.isSafeInteger(m.cible) && groupe.references.lire(m.cible);
     if (!ref || ref.nature !== "membre" || ref.version !== m.version) throw rejet(409);
     const etat = titulaire(groupe, ref.id);
     const p = await compte(tx, etat.profil);
@@ -377,7 +373,7 @@ async function actionOfficier(tx, groupe, m, cle) {
   const accepter = m.action === "valider";
   const vue = await revue(tx, groupe, cle);
   if (!vue.demandes.some(d => d.id === m.id)) throw rejet(409);
-  const d = groupe.references[m.id - 1];
+  const d = groupe.references.lire(m.id);
   const etat = titulaire(groupe, d.titulaire);
   const grade = accepter && d.nature === "compte";
   verifierChamps(m, !accepter ? "id motif" : grade ? "id grade strateur" : "id");
@@ -397,8 +393,8 @@ async function actionOfficier(tx, groupe, m, cle) {
   }
 }
 
-export async function creerRegistre({ avecAdministration = false, preproduction = false } = {}) {
-  const { db, retirer } = preproduction ? await baseIntegree() : { db: await baseJetable() };
+export async function creerRegistre({ avecAdministration = false, preproduction = false, fabrique = baseIntegree } = {}) {
+  const { db, retirer } = preproduction ? await fabrique() : { db: await baseJetable() };
   // Les deux identités sont définies ici. Les fenêtres partagent le planning
   // et la file de demandes, jamais les preuves, droits ni sessions d’un joueur.
   const noms = new Map();
@@ -409,7 +405,7 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
     noms.set(bis, secondaire);
     return { jeu, bis, rang, rangBis, alias: randomUUID(), discordSimule: nom.toLowerCase() + ".test" };
   }
-  let etat = { noms, references: [], joueurs: [
+  const etat = { noms, joueurs: [
     candidat("Alpin", 4, "Sommet", 9),
     candidat("Aurore", 9, "Glacier", 4)
   ] };
@@ -438,21 +434,7 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
     throw new Error("Initialisation des acteurs impossible.");
   }
 
-  // Sérialiser aussi la partie en mémoire. Un échec SQL ne doit ni consommer
-  // une preuve locale ni publier un état intermédiaire dans un autre onglet.
-  let attente = Promise.resolve();
-  function executer(operation) {
-    const travail = attente.then(async () => {
-      const references = [...etat.references];
-      const joueurs = etat.joueurs.map(j => ({ ...j, noms, references, coupe: etat.coupe }));
-      const copie = { ...etat, references, joueurs };
-      const rep = await db.transaction(tx => operation(tx, copie));
-      etat = copie;
-      return rep;
-    });
-    attente = travail.catch(() => {});
-    return travail;
-  }
+  const { executer, attendre } = transactions(db, etat);
 
   function onglet(role, indice) {
     const personnel = role === "cle";
@@ -488,7 +470,7 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
           }
           if (!enCours()) throw rejet(401);
           return { status: 200, body };
-        });
+        }, indice, m, role);
       } catch (e) {
         return erreur(e);
       }
@@ -497,7 +479,7 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
 
   function pourJoueur(indice, action) {
     if (indice !== 0 && indice !== 1) throw rejet(400);
-    return executer((tx, groupe) => action(tx, groupe.joueurs[indice]));
+    return executer((tx, groupe) => action(tx, groupe.joueurs[indice]), indice);
   }
 
   return {
@@ -540,7 +522,7 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
         heures, pause);
     }),
     async fermer() {
-      await attente;
+      await attendre();
       try { await retirer?.(); } finally { await db.close(); }
     }
   };
