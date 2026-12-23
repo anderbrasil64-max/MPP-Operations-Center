@@ -1,8 +1,9 @@
 // Démonstration Node uniquement. Acteurs fictifs, aucune connexion
 // sortante. Toutes les décisions sont exécutées par les fonctions SQL du lot.
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { baseIntegree, baseJetableVide, chargerModele } from "../preproduction/base.mjs";
 import { grades } from "./service.mjs";
+import { dureeProprietaire, identitesSimulees } from "../preproduction/identites.mjs";
 import { transactions } from "../preproduction/transactions.mjs";
 
 export async function baseJetable() {
@@ -36,9 +37,10 @@ async function attester(tx, nature, sujet, rang, profil = null) {
 async function ouvrir(tx, profil) {
   const cle = randomBytes(32);
   const compte = await ligne(tx, "insert into mpp_essai.sessions(empreinte,profil,technique,revision,expire_a) " +
-    "select sha256($1::bytea),$2::uuid,$2::uuid is null,revision,clock_timestamp()+interval '1 hour' from (" +
+    "select sha256($1::bytea),$2::uuid,$2::uuid is null,revision,clock_timestamp()+make_interval(secs=>$3) from (" +
     "select revision from mpp_essai.profils where id=$2 and etat='actif' union all " +
-    "select revision from mpp_essai.administration where $2 is null and active) s returning true as ok", cle, profil);
+    "select revision from mpp_essai.administration where $2 is null and active) s returning true as ok",
+    cle, profil, profil === null ? dureeProprietaire / 1000 : 3600);
   if (!compte) throw rejet(403);
   return cle;
 }
@@ -276,7 +278,7 @@ function titulaire(groupe, profil) {
   return cible;
 }
 
-async function actionJoueur(tx, etat, m) {
+async function actionJoueur(tx, etat, m, identites) {
   const changement = ["proposer", "reconfirmer", "conserver"].includes(m.action);
   const champs = m.action === "proposer" ? "tentative" : "";
   verifierChamps(m, changement && "dossier" in m ? champs + " dossier" : champs);
@@ -286,12 +288,15 @@ async function actionJoueur(tx, etat, m) {
     if (p.etat !== "suspendu") await ligne(tx, "select mpp_essai.identifier($1)", etat.cle);
     // Deux preuves émises par le simulateur, aucune identité saisie dans la page.
     const cible = p.dans_clan ? p.sujet : autreJeu(etat, p);
+    identites.joueur("titulaire", p.sujet);
+    identites.joueur("retour", cible);
     const titulaire = await attester(tx, "titulaire", p.sujet, p.wot, etat.profil);
     const rang = cible === p.sujet ? p.wot : cible === etat.bis ? etat.rangBis : etat.rang;
     const preuve = await attester(tx, "retour", cible, rang, etat.profil);
     await ligne(tx, "select mpp_essai.demander_retour($1,$2)", titulaire, preuve);
   } else if (m.action === "wot") {
     if (etat.preuve || (p && p.etat !== "refuse")) throw rejet(409);
+    identites.joueur("compte", etat.jeu);
     etat.preuve = await attester(tx, "compte", etat.jeu, etat.rang);
   } else if (m.action === "inscrire") {
     if (!etat.preuve) throw rejet(409);
@@ -300,6 +305,7 @@ async function actionJoueur(tx, etat, m) {
   } else if (m.action === "reconnexion") {
     // Réauthentification fictive liée à ce seul onglet, après changement de révision.
     if (!p || p.etat !== "actif" || etat.cle) throw rejet(403);
+    identites.joueur("reconnexion", p.sujet);
     etat.cle = await ouvrir(tx, etat.profil);
   } else {
     if (!etat.cle) throw rejet(403);
@@ -308,6 +314,7 @@ async function actionJoueur(tx, etat, m) {
       if (!droits.demander_discord || p.discord_lie || etat.discord) throw rejet(403);
       if (await ligne(tx, "select 1 from mpp_essai.demandes where profil=$1 and nature='discord' and etat='attente'",
         etat.profil)) throw rejet(409);
+      identites.joueur("discord", etat.alias);
       etat.discord = await attester(tx, "discord", etat.alias, null, etat.profil);
     } else if (m.action === "lier") {
       if (!etat.discord) throw rejet(409);
@@ -315,6 +322,7 @@ async function actionJoueur(tx, etat, m) {
       etat.discord = null;
     } else if (m.action === "secondaire") {
       if (!droits.secondaire) throw rejet(403);
+      identites.joueur("secondaire", etat.bis);
       const preuve = await attester(tx, "secondaire", etat.bis, etat.rangBis, etat.profil);
       await ligne(tx, "select mpp_essai.demander($1,$2)", etat.cle, preuve);
     } else if (changement) {
@@ -393,7 +401,10 @@ async function actionOfficier(tx, groupe, m, cle) {
   }
 }
 
-export async function creerRegistre({ avecAdministration = false, preproduction = false, fabrique = baseIntegree } = {}) {
+export async function creerRegistre({
+  avecAdministration = false, preproduction = false, fabrique = baseIntegree,
+  identites = identitesSimulees()
+} = {}) {
   const { db, retirer } = preproduction ? await fabrique() : { db: await baseJetable() };
   // Les deux identités sont définies ici. Les fenêtres partagent le planning
   // et la file de demandes, jamais les preuves, droits ni sessions d’un joueur.
@@ -420,7 +431,6 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
       const { demande, profil } = await inscrire(tx, preuve);
       await ligne(tx, "select mpp_essai.decider($1,$2,true)", admin, demande);
       await tx.query("update mpp_essai.sessions set revoquee=true where technique");
-      if (avecAdministration) etat.direction = await ouvrir(tx, null);
       const chef = await ouvrir(tx, profil);
       const { id } = await ligne(tx, "select mpp_essai.creer_competition($1,'Coupe alpine'," +
         "array[instant+interval '106 hours',instant+interval '107 hours',instant+interval '130 hours']) id " +
@@ -435,19 +445,75 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
   }
 
   const { executer, attendre } = transactions(db, etat);
+  const aRevoquer = new Set();
 
-  function onglet(role, indice) {
+  function inscrireRetrait(tx, empreinte) {
+    return tx.query("update mpp_essai.sessions set revoquee=true where empreinte=$1::bytea and not revoquee",
+      [empreinte]);
+  }
+
+  async function retirerSession(tx, cle) {
+    const empreinte = createHash("sha256").update(cle).digest();
+    cle.fill(0);
+    // Même la révocation SQL respecte le gel total des écritures. L’accès
+    // est déjà coupé et seule une empreinte reste à traiter à la reprise.
+    if ((await ligne(tx, "select pause from mpp_essai.horloge for share")).pause) {
+      aRevoquer.add(empreinte);
+    } else await inscrireRetrait(tx, empreinte);
+  }
+
+  // Le pilote est seul à pouvoir ouvrir ou révoquer une session technique.
+  // La clé de cette session n’entre jamais dans les copies d’état des joueurs.
+  let connexion = false;
+  async function connecterProprietaire() {
+    if (connexion) throw rejet(409);
+    connexion = true;
+    try {
+      const verifier = identites.preparerProprietaire();
+      const cle = await executer(async tx => {
+        if ((await ligne(tx, "select pause from mpp_essai.horloge for share")).pause) throw rejet(409);
+        verifier();
+        await tx.query("update mpp_essai.sessions set revoquee=true where technique and not revoquee");
+        return ouvrir(tx, null);
+      });
+      return onglet("direction", undefined, cle);
+    } finally {
+      connexion = false;
+    }
+  }
+
+  function onglet(role, indice, privee) {
     const personnel = role === "cle";
-    return { async traiter(m, enCours = () => true) {
+    const technique = role === "direction";
+    let retrait;
+    const enVol = new Set();
+    function revoquer() {
+      // La vérification en mémoire interrompt aussi les décisions encore en vol.
+      // Seule la ligne du canal fermé est touchée, y compris après reconnexion.
+      // Attendre la fin du rollback avant de toucher la ligne de session
+      // que la décision en cours peut encore verrouiller en lecture.
+      retrait ??= Promise.allSettled(enVol).then(() => executer(async (tx, groupe) => {
+        const joueur = personnel ? groupe.joueurs[indice] : null;
+        const cle = technique ? privee : personnel ? joueur.cle : groupe.chef;
+        if (cle) await retirerSession(tx, cle);
+        if (joueur) joueur.cle = joueur.preuve = joueur.discord = null;
+      }, indice)).catch(() => { throw new Error("Retrait de session incomplet."); });
+      return retrait;
+    }
+    async function traiter(m, enCours = () => true) {
       try {
         if (!m || typeof m !== "object" || Array.isArray(m) ||
             !Object.hasOwn(m, "action") || typeof m.action !== "string") throw rejet(400);
         return await executer(async (tx, groupe) => {
           // Recontrôler l’accès après l’attente et avant la validation SQL.
-          if (!enCours()) throw rejet(401);
+          if (retrait || !enCours()) throw rejet(401);
           if (preproduction) await tx.exec("set local role mpp_serveur_essai");
           const acteur = personnel ? groupe.joueurs[indice] : groupe;
-          const cle = acteur[role];
+          const cle = technique ? privee : acteur[role];
+          if (technique) {
+            const session = await ligne(tx, "select technique,profil from mpp_essai.identifier($1)", cle);
+            if (!session.technique || session.profil !== null) throw rejet(401);
+          }
           const { pause } = await ligne(tx, "select pause from mpp_essai.horloge");
           if (m.action === "lire") verifierChamps(m);
           else if (pause) throw rejet(409);
@@ -456,7 +522,7 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
           } else if (!personnel || ["valider", "refuser", "grade", "suspension", "delais"].includes(m.action)) {
             if (!cle) throw rejet(403);
             await actionOfficier(tx, groupe, m, cle);
-          } else await actionJoueur(tx, acteur, m);
+          } else await actionJoueur(tx, acteur, m, identites);
 
           let body;
           if (personnel) {
@@ -468,13 +534,24 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
             body = { pause, grades, revue: true, ...await revue(tx, groupe, cle),
               competition: await competition(tx, groupe, cle) };
           }
-          if (!enCours()) throw rejet(401);
+          if (retrait || !enCours()) throw rejet(401);
           return { status: 200, body };
         }, indice, m, role);
       } catch (e) {
         return erreur(e);
       }
-    } };
+    }
+
+    return {
+      revoquer,
+      traiter(m, enCours) {
+        const action = traiter(m, enCours);
+        enVol.add(action);
+        const terminer = () => enVol.delete(action);
+        action.then(terminer, terminer);
+        return action;
+      }
+    };
   }
 
   function pourJoueur(indice, action) {
@@ -482,9 +559,19 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
     return executer((tx, groupe) => action(tx, groupe.joueurs[indice]), indice);
   }
 
+  let administration;
+  if (avecAdministration === true) {
+    try {
+      administration = await connecterProprietaire();
+    } catch (e) {
+      try { await retirer?.(); } finally { await db.close(); }
+      throw e;
+    }
+  }
   return {
     joueur: onglet("cle", 0), coequipier: onglet("cle", 1), officier: onglet("chef"),
-    ...(avecAdministration ? { administration: onglet("direction") } : {}),
+    ...(administration ? { administration } : {}),
+    ...(avecAdministration === "sur-demande" ? { connecterProprietaire } : {}),
     // Commandes du banc uniquement. Aucun message navigateur ne pilote l'horloge.
     depart: (doublon = false, indice = 0) => pourJoueur(indice, async (tx, copie) => {
       const p = await compte(tx, copie.profil);
@@ -510,17 +597,28 @@ export async function creerRegistre({ avecAdministration = false, preproduction 
       if ((await compte(tx, copie.profil)).version !== p.version) copie.cle = null;
     }),
     suspendre: (indice = 0) => pourJoueur(indice, async (tx, copie) => {
+      // La commande du terminal demande aussi les deux validations.
+      if (!avecAdministration) throw rejet(403);
+      const verifier = identites.preparerProprietaire();
+      verifier();
       const admin = await ouvrir(tx, null);
       await ligne(tx, "select mpp_essai.suspendre($1,$2)", admin, copie.profil);
       await tx.query("update mpp_essai.sessions set revoquee=true where empreinte=sha256($1::bytea)", [admin]);
       copie.cle = null;
       copie.discord = null;
     }),
-    avancer: (heures, pause = false) => executer(async tx => {
+    async avancer(heures, pause = false) {
       if (!Number.isInteger(heures) || heures < 0 || heures > 720 || typeof pause !== "boolean") throw rejet(400);
-      await ligne(tx, "select mpp_essai.avancer(instant+make_interval(hours=>$1),$2) from mpp_essai.horloge",
-        heures, pause);
-    }),
+      const lot = await executer(async tx => {
+        await ligne(tx, "select mpp_essai.avancer(instant+make_interval(hours=>$1),$2) from mpp_essai.horloge",
+          heures, pause);
+        const enAttente = pause ? [] : [...aRevoquer];
+        for (const empreinte of enAttente) await inscrireRetrait(tx, empreinte);
+        return enAttente;
+      });
+      // Un rollback de la reprise doit laisser les retraits à rejouer.
+      for (const empreinte of lot) aRevoquer.delete(empreinte);
+    },
     async fermer() {
       await attendre();
       try { await retirer?.(); } finally { await db.close(); }

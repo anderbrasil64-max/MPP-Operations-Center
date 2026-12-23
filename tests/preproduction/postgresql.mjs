@@ -8,6 +8,7 @@ import { cibleHttp } from "../../scripts/lib/essai-http.mjs";
 import { empreintes } from "./base.mjs";
 import { demarrerPreproduction } from "./serveur.mjs";
 import { mesurerTransactions } from "./simultaneite.mjs";
+import { verifierProprietaire } from "./proprietaire.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
 
 function adapter(pool, controle) {
@@ -91,11 +92,18 @@ export async function verifierPostgres(database, sqlFile) {
       etape = "ouverture du serveur";
       const essai = await demarrerPreproduction(async () => ({ db }));
       try {
+        etape = "contrôle du propriétaire et du compte joueur";
+        await verifierProprietaire(essai, db);
+        console.info("[database] MPP-PROPRIETAIRE PASS séparation, invisibilité, rotation, révocation et reprise");
         etape = "parcours des navigateurs";
         await verifierNavigateurs(essai, controle);
       } finally {
         await essai.fermer();
       }
+      etape = "fermeture de toutes les sessions d’essai";
+      assert.equal((await pool.unsafe(
+        "select count(*)=0 as ferme from mpp_essai.sessions where not revoquee"))[0].ferme, true);
+      console.info("[database] MPP-PROPRIETAIRE PASS toutes les sessions SQL révoquées");
       etape = "vérification des bénéficiaires et du planning";
       assert.equal((await pool.unsafe(bilan))[0].conforme, true);
     } finally {

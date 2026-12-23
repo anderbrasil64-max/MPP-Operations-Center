@@ -19,7 +19,8 @@ async function duo(t, rang = 4) {
   const alpin = client(banc.joueur);
   const aurore = client(banc.coequipier);
   const guide = client(banc.officier);
-  const admin = client(banc.administration);
+  const direction = await banc.connecterProprietaire();
+  const admin = client(direction);
   await banc.synchroniser(rang);
   await Promise.all([alpin, aurore].map(async joueur => {
     await joueur("wot");
@@ -32,7 +33,7 @@ async function duo(t, rang = 4) {
     const fiche = demandes.find(d => d.pseudo === pseudo);
     return { id: fiche.id, grade: fiche.wot, strateur: false };
   }
-  return { banc, alpin, aurore, guide, admin, choix };
+  return { banc, alpin, aurore, guide, admin, choix, direction };
 }
 
 function cible(membre) {
@@ -41,9 +42,9 @@ function cible(membre) {
 }
 
 test("deux profils identiques en rang et révision, une décision par dossier et suspension ciblée", async t => {
-  const { banc, alpin, aurore, guide, admin, choix } = await duo(t, 9);
+  const { banc, alpin, aurore, guide, admin, choix, direction } = await duo(t, 9);
   const demande = { action: "valider", ...choix("Aurore") };
-  const course = await Promise.all([banc.officier.envoyer(demande), banc.administration.envoyer(demande)]);
+  const course = await Promise.all([banc.officier.envoyer(demande), direction.envoyer(demande)]);
   assert.deepEqual(course.map(r => r.status).sort(), [200, 409]);
   assert.equal((await alpin()).joueur.compte, "attente");
   await guide("valider", choix("Aurore"), 409);
@@ -78,7 +79,7 @@ test("deux profils identiques en rang et révision, une décision par dossier et
 });
 
 test("l’officier joueur valide un autre profil, jamais le sien, et perd ses droits immédiatement", async t => {
-  const { banc, alpin, aurore, guide, admin, choix } = await duo(t, 3);
+  const { banc, alpin, aurore, guide, admin, choix, direction } = await duo(t, 3);
   assert.deepEqual((await guide()).demandes.map(d => d.pseudo), ["Aurore"]);
   await admin("valider", choix("Alpin"));
   const officier = await alpin("reconnexion");
@@ -104,7 +105,7 @@ test("l’officier joueur valide un autre profil, jamais le sien, et perd ses dr
   assert.equal((await aurore()).joueur.discord, "attente");
   await guide("valider", { id: autre.id });
   assert.equal((await aurore()).joueur.discord, "valide");
-  banc.administration.revoquer();
+  direction.revoquer();
   await admin("valider", { id: propre.id }, 401);
   assert.equal((await alpin()).joueur.discord, "attente");
 });

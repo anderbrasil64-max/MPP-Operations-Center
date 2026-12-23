@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { dureeProprietaire, identitesSimulees } from "./identites.mjs";
 import { chemin, ressource } from "../parcours/onglet.mjs";
 import { creerRegistre } from "../parcours/registre.mjs";
 
@@ -38,7 +39,8 @@ async function servir(req, res, origine, sessions) {
   if (req.method !== "POST") return refuser(405);
   if (req.headers.origin !== origine) return refuser(403);
   const session = sessions.get(req.headers.authorization);
-  if (!session || performance.now() >= session.fin) return refuser(401, "Session de simulation terminée.");
+  const terminee = () => refuser(401, "Session de simulation terminée.");
+  if (!session?.valide()) return terminee();
   if (req.headers["content-type"] !== "application/json") return refuser(415);
   const taille = Number(req.headers["content-length"]);
   if (!Number.isSafeInteger(taille)) return refuser(411);
@@ -51,14 +53,24 @@ async function servir(req, res, origine, sessions) {
   } catch {
     return refuser(400);
   }
-  const enCours = () => sessions.get(req.headers.authorization) === session && performance.now() < session.fin;
-  if (!enCours()) return refuser(401, "Session de simulation terminée.");
-  const rep = await session.acteur.traiter(message, enCours);
+  if (!session.valide()) return terminee();
+  if (message?.action === "deconnexion") {
+    if (Object.keys(message).length !== 1) return refuser(400);
+    await session.revoquer();
+    return json(res, 200, { fermee: true });
+  }
+  const rep = await session.acteur.traiter(message, session.valide);
+  if (rep.status === 401 || !session.valide()) {
+    await session.revoquer();
+    return terminee();
+  }
+  if (session.technique && rep.status === 200) rep.body.restant = session.restant();
   return json(res, rep.status, rep.body);
 }
 
-export async function demarrerPreproduction(fabrique) {
-  const registre = await creerRegistre({ avecAdministration: true, preproduction: true, fabrique });
+export async function demarrerPreproduction(fabrique, { maintenant = () => performance.now(), simuler } = {}) {
+  const identites = identitesSimulees({ maintenant, simuler });
+  const registre = await creerRegistre({ avecAdministration: "sur-demande", preproduction: true, fabrique, identites });
   const sessions = new Map();
   let origine;
   const serveur = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, (req, res) => {
@@ -78,13 +90,46 @@ export async function demarrerPreproduction(fabrique) {
 
   // Le pilote conserve la référence opaque en mémoire. La page ne connaît
   // ni cette référence, ni la session SQL, ni les commandes du banc.
-  function canal(acteur) {
+  const retraits = new Set();
+  let incident = false;
+  let ferme = false;
+  let direction;
+  const ouvertures = new Set();
+  function canal(acteur, technique = false) {
     const autorisation = "Bearer " + randomBytes(32).toString("base64url");
-    sessions.set(autorisation, { acteur, fin: performance.now() + 3600000 });
-    const revoquer = () => sessions.delete(autorisation);
+    const duree = technique ? dureeProprietaire : 3600000;
+    const fin = maintenant() + duree;
+    const restant = () => Math.ceil(fin - maintenant());
+    let retrait;
+    let ouvert = false;
+    function revoquer() {
+      if (!retrait) {
+        sessions.delete(autorisation);
+        clearTimeout(minuteur);
+        retrait = acteur.revoquer();
+        retraits.add(retrait);
+        retrait.then(() => retraits.delete(retrait), () => {
+          incident = true;
+          retraits.delete(retrait);
+        });
+      }
+      return retrait;
+    }
+    function valide() {
+      if (retrait || ferme) return false;
+      const reste = restant();
+      if (reste > 0 && reste <= duree) return true;
+      revoquer();
+      return false;
+    }
+    const minuteur = setTimeout(revoquer, duree);
+    minuteur.unref();
+    sessions.set(autorisation, { acteur, valide, revoquer, technique, restant });
     return {
       revoquer,
       async ouvrir(page) {
+        if (ouvert || !valide()) throw new Error("Canal indisponible.");
+        ouvert = true;
         await page.route("**/*", async route => {
           const requete = route.request();
           const url = new URL(requete.url());
@@ -94,7 +139,7 @@ export async function demarrerPreproduction(fabrique) {
           }
           return route.continue();
         });
-        page.once("close", revoquer);
+        page.once("close", () => { revoquer(); });
         await page.goto(origine + chemin);
         await page.getByRole("heading", { level: 1 }).waitFor();
       },
@@ -110,19 +155,42 @@ export async function demarrerPreproduction(fabrique) {
     };
   }
 
+  // Pilotage Node seulement. Aucun chemin HTTP ne crée de canal privilégié.
+  async function connecterProprietaire() {
+    if (ferme) throw new Error("Banc fermé.");
+    const acteur = await registre.connecterProprietaire();
+    if (ferme) {
+      await acteur.revoquer();
+      throw new Error("Banc fermé.");
+    }
+    direction?.revoquer();
+    direction = canal(acteur, true);
+    return direction;
+  }
+
   return {
     origine,
     joueur: canal(registre.joueur), coequipier: canal(registre.coequipier),
     officier: canal(registre.officier),
-    administration: canal(registre.administration),
+    connecterProprietaire() {
+      const ouverture = connecterProprietaire();
+      ouvertures.add(ouverture);
+      const terminer = () => ouvertures.delete(ouverture);
+      ouverture.then(terminer, terminer);
+      return ouverture;
+    },
     synchroniser: registre.synchroniser, depart: registre.depart,
     suspendre: registre.suspendre, avancer: registre.avancer,
     async fermer() {
-      sessions.clear();
+      ferme = true;
+      for (const session of sessions.values()) session.revoquer();
       const fin = new Promise(resolve => serveur.close(resolve));
       serveur.closeAllConnections();
       await fin;
+      await Promise.allSettled(ouvertures);
+      await Promise.allSettled(retraits);
       await registre.fermer();
+      if (incident) throw new Error("Retrait de session incomplet.");
     }
   };
 }

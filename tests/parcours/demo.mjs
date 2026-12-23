@@ -13,34 +13,54 @@ try {
   const contexte = await navigateur.newContext({ serviceWorkers: "block" });
   const joueur = await contexte.newPage();
   const officier = await contexte.newPage();
-  const administration = await contexte.newPage();
   const coequipier = await contexte.newPage();
-  const pages = [joueur, officier, administration, coequipier];
+  const pages = [joueur, officier, null, coequipier];
+  async function ouvrirAdministration() {
+    // Une nouvelle vérification produit un nouvel onglet. Un ancien onglet
+    // n’hérite jamais du canal privé, même dans le même contexte Chromium.
+    const canal = await essai.connecterProprietaire();
+    const page = await contexte.newPage();
+    try {
+      await canal.ouvrir(page);
+      if (pages[2] && !pages[2].isClosed()) await pages[2].close();
+      pages[2] = page;
+      return page;
+    } catch (e) {
+      await canal.revoquer();
+      await page.close();
+      throw e;
+    }
+  }
   await Promise.all([
     essai.joueur.ouvrir(joueur),
     essai.officier.ouvrir(officier),
-    essai.administration.ouvrir(administration),
     essai.coequipier.ouvrir(coequipier)
   ]);
   await joueur.bringToFront();
   if (controle) {
+    const administration = await ouvrirAdministration();
     await administration.getByRole("heading", { name: "Délais et rappels" }).waitFor();
     await joueur.getByText("Alpin", { exact: true }).waitFor();
     await coequipier.getByText("Aurore", { exact: true }).waitFor();
     await officier.getByText("Guide · Officier du personnel").waitFor();
-    console.info("Préproduction locale vérifiée. Quatre onglets dont deux joueurs distincts.");
-  } else await interagir(pages);
+    await administration.getByRole("button", { name: "Fermer ma session privée" }).click();
+    await administration.getByRole("heading", { name: "Session fermée" }).waitFor();
+    const autre = await ouvrirAdministration();
+    await autre.getByRole("heading", { name: "Délais et rappels" }).waitFor();
+    console.info("Quatre onglets vérifiés, fermeture et nouvelle double confirmation simulée réussies.");
+  } else await interagir(pages, ouvrirAdministration);
 } finally {
   terminal?.close();
   try { await navigateur?.close(); } finally { await essai.fermer(); }
 }
 
-async function interagir(pages) {
-  console.info("1 · Alpin    2 · Guide    3 · Administration    4 · Aurore");
+async function interagir(pages, ouvrirAdministration) {
+  console.info("1 · Alpin    2 · Guide    3 · Administration privée    4 · Aurore");
+  console.info("Tape 3 pour simuler la double vérification du propriétaire. Tape admin pour rouvrir une session privée.");
   console.info("Actualise les onglets après chaque décision. Pour le second joueur, tape aurore rang 3, aurore depart ou aurore suspendre.");
   console.info("Tape rang 3 avant la première demande pour simuler un officier du personnel. Après validation, rang 9 simule une rétrogradation.");
   console.info("Après validation du secondaire, tape depart. Puis +12 pour avancer de 12 h, pause ou reprise.");
-  console.info("La commande doublon simule un départ avec conflit. Ferme les quatre onglets pour terminer.");
+  console.info("La commande doublon simule un départ avec conflit. Ferme les onglets pour terminer.");
   terminal = createInterface({ input: process.stdin });
   let pause = false;
   terminal.on("line", async ligne => {
@@ -48,6 +68,11 @@ async function interagir(pages) {
     const cible = texte.startsWith("aurore ") ? 1 : 0;
     const ordre = cible ? texte.slice(7).trim() : texte;
     try {
+      if (texte === "admin" || (texte === "3" && (!pages[2] || pages[2].isClosed()))) {
+        await (await ouvrirAdministration()).bringToFront();
+        return;
+      }
+      if (/^[1-4]$/.test(texte)) return await pages[Number(texte) - 1].bringToFront();
       if (ordre === "depart") await essai.depart(false, cible);
       else if (ordre === "doublon") await essai.depart(true, cible);
       else if (/^rang (?:[1-9]|10|11)$/.test(ordre)) await essai.synchroniser(Number(ordre.slice(5)), cible);
@@ -57,12 +82,14 @@ async function interagir(pages) {
         await essai.avancer(0, ordre === "pause");
         pause = ordre === "pause";
       } else if (/^\+\d{1,3}$/.test(ordre)) await essai.avancer(Number(ordre), pause);
-      else return console.info("Commandes disponibles · rang 1 à 11, depart, doublon, suspendre, +12, pause, reprise.");
+      else return console.info("Commandes disponibles · 1 à 4, admin, rang 1 à 11, depart, doublon, suspendre, +12, pause, reprise.");
       console.info("Commande traitée. Actualise les onglets.");
     } catch {
       console.info("Commande refusée. Vérifie l’étape du parcours et la durée.");
     }
   });
-  await Promise.all(pages.map(page => page.isClosed() ? undefined :
-    new Promise(resolve => page.once("close", resolve))));
+  while (pages.some(page => page && !page.isClosed())) {
+    await Promise.all(pages.filter(page => page && !page.isClosed()).map(page =>
+      new Promise(resolve => page.once("close", resolve))));
+  }
 }

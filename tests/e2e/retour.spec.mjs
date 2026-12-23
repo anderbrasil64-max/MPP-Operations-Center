@@ -131,8 +131,9 @@ test("un réserviste peut redemander sa liaison Discord annulée par une suspens
     await cliquer(chef, "Actualiser");
     await voir(chef, "Discord (0)");
 
+    const direction = await essai.connecterProprietaire();
     const aRevoir = async () => {
-      const { suivis } = (await essai.administration.envoyer({ action: "lire" })).body;
+      const { suivis } = (await direction.envoyer({ action: "lire" })).body;
       expect(suivis.map(s => s.pseudo)).toEqual(["Alpin"]);
       return suivis[0].a_revoir;
     };

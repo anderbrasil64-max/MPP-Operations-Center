@@ -42,9 +42,10 @@ export async function verifierNavigateurs(essai, controle) {
 
   try {
     for (let i = 0; i < 2; i++) navigateurs.push(await chromium.launch({ headless: true }));
+    const direction = await essai.connecterProprietaire();
     const [alpin, aurore, guide, admin] = await Promise.all([
       ouvrir(navigateurs[0], essai.joueur), ouvrir(navigateurs[1], essai.coequipier),
-      ouvrir(navigateurs[0], essai.officier), ouvrir(navigateurs[1], essai.administration)
+      ouvrir(navigateurs[0], essai.officier), ouvrir(navigateurs[1], direction)
     ]);
     let erreurs = 0;
     for (const page of [alpin, aurore, guide, admin]) page.on("pageerror", () => { erreurs++; });
@@ -95,9 +96,9 @@ export async function verifierNavigateurs(essai, controle) {
     phase = "révocation et reprise de la liaison";
     // Le banc natif révoque le canal après l’écriture SQL et avant COMMIT.
     // La répétition embarquée, à connexion unique, le révoque avant l’envoi.
-    if (!controle) essai.administration.revoquer();
+    if (!controle) direction.revoquer();
     await paire("decider", "reprise", () => Promise.all(decideurs.map(p =>
-      agir(p, "Valider la liaison", dossier(p, "Aurore")))), [200, 401], essai.administration.revoquer);
+      agir(p, "Valider la liaison", dossier(p, "Aurore")))), [200, 401], direction.revoquer);
     assert.equal(await agir(admin, "Actualiser"), 401);
     assert.equal(await admin.locator("main > *").count(), 0);
     await actualiser(guide, ...joueurs);

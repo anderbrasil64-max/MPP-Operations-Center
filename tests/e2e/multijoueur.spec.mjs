@@ -36,7 +36,7 @@ async function essayer(context, rang, verifierParcours) {
   const banc = await demarrerPreproduction();
   try {
     await banc.synchroniser(rang);
-    const pages = await Promise.all([banc.joueur, banc.coequipier, banc.officier, banc.administration]
+    const pages = await Promise.all([banc.joueur, banc.coequipier, banc.officier, await banc.connecterProprietaire()]
       .map(async canal => {
         const page = await context.newPage();
         await page.addInitScript({ path: require.resolve("axe-core/axe.min.js") });

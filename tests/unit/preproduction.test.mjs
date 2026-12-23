@@ -79,8 +79,9 @@ test("serveur local, session imposée, requêtes bornées et arrêt du port", as
     for (const champ of ["technique", "demandes", "stats", "delais", "competition"]) {
       assert.equal(Object.hasOwn(vue, champ), false);
     }
-    banc.administration.revoquer();
-    assert.equal((await banc.administration.envoyer({ action: "lire" })).status, 401);
+    const direction = await banc.connecterProprietaire();
+    direction.revoquer();
+    assert.equal((await direction.envoyer({ action: "lire" })).status, 401);
     assert.equal((await banc.officier.envoyer({ action: "lire" })).status, 200);
   } finally {
     await banc.fermer();
@@ -97,8 +98,9 @@ test("HTTP, hiérarchie WoT, deux décisions simultanées et réactivation sans 
   };
   const joueur = faire(banc.joueur);
   const chef = faire(banc.officier);
-  const admin = faire(banc.administration);
   try {
+    const direction = await banc.connecterProprietaire();
+    const admin = faire(direction);
     await banc.synchroniser(3);
     assert.deepEqual((await admin()).stats, [1, 1, 0]);
     assert.equal((await joueur("wot")).joueur.grade, 11);
@@ -108,7 +110,7 @@ test("HTTP, hiérarchie WoT, deux décisions simultanées et réactivation sans 
     assert.equal((await chef()).demandes.length, 0);
     const accord = { action: "valider", id: fiche.id, grade: 3, strateur: false };
     await chef("valider", accord, 409);
-    const resultats = await Promise.all([banc.administration.envoyer(accord), banc.administration.envoyer(accord)]);
+    const resultats = await Promise.all([direction.envoyer(accord), direction.envoyer(accord)]);
     assert.deepEqual(resultats.map(r => r.status).sort(), [200, 409]);
     assert.equal((await joueur("reconnexion")).joueur.grade, 3);
     assert.deepEqual((await admin()).stats, [2, 2, 0]);

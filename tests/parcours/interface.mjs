@@ -5,6 +5,7 @@ const avis = document.querySelector("#avis");
 const erreur = document.querySelector("#erreur");
 let enCours = false;
 let filtre = "compte";
+let expiration;
 
 function element(type, texte, classe) {
   const noeud = document.createElement(type);
@@ -392,6 +393,30 @@ function competition(c, ouverte) {
   main.append(section);
 }
 
+function effacerSession() {
+  clearTimeout(expiration);
+  main.replaceChildren();
+  document.title = "Accès au clan · MPP Operations Center";
+  avis.textContent = "";
+  filtre = "compte";
+}
+
+function sessionPrivee(restant) {
+  const section = element("section", undefined, "gestion");
+  section.setAttribute("aria-label", "Session privée");
+  section.append(element("p", "Double vérification simulée · Session de 15 minutes maximum."),
+    bouton("Fermer ma session privée", () => envoyer({ action: "deconnexion" })));
+  main.append(section);
+  clearTimeout(expiration);
+  // L’interface masque les données à l’échéance. Le serveur fixe la limite.
+  expiration = setTimeout(() => {
+    effacerSession();
+    erreur.textContent = "Session de simulation terminée.";
+    erreur.tabIndex = -1;
+    erreur.focus();
+  }, restant);
+}
+
 async function envoyer(message, confirmation = "") {
   if (enCours) return;
   enCours = true;
@@ -407,8 +432,14 @@ async function envoyer(message, confirmation = "") {
     });
     const vue = await reponse.json();
     if (!reponse.ok) {
-      if (!actionCoupe || reponse.status !== 409) main.replaceChildren();
+      if (reponse.status === 401) effacerSession();
+      else if (!actionCoupe || reponse.status !== 409) main.replaceChildren();
       erreur.textContent = vue.erreur;
+      return;
+    }
+    if (vue.fermee) {
+      effacerSession();
+      blocCompte("Session fermée", "Tu peux fermer cet onglet.");
       return;
     }
     main.replaceChildren();
@@ -429,9 +460,10 @@ async function envoyer(message, confirmation = "") {
     if (!vue.pause && vue.demandes) file(vue);
     if (!vue.pause && (vue.membres?.length || vue.delais)) main.append(administration(vue, { element, bouton, ligne, envoyer }));
     if (!vue.pause && vue.competition) competition(vue.competition, coupeOuverte);
+    if (vue.technique && Number.isSafeInteger(vue.restant)) sessionPrivee(vue.restant);
     avis.textContent = confirmation;
   } catch {
-    main.replaceChildren();
+    effacerSession();
     erreur.textContent = "Service indisponible. Actualise la page pour vérifier ta demande.";
   } finally {
     main.inert = false;
