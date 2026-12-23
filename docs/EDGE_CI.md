@@ -1,5 +1,7 @@
 # Edge Functions et CI
 
+Le paquet privé [Comptes Wargaming](COMPTES_WARGAMING.md) reste hors du répertoire des huit fonctions historiques et de l’artefact Pages. Son installation fermée exige une vérification JWT à la passerelle. L’ouverture des inscriptions demande une décision distincte.
+
 ## Inventaire versionne: huit fonctions
 
 Toutes sont configurees avec `verify_jwt = false`; cela ne constitue jamais une

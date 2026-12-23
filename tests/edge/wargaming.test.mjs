@@ -524,7 +524,12 @@ test("OpenID EU – aucune route d'administration, aucun accès métier ni colle
   );
   const source = await Promise.all(
     ["controle.ts", "index.ts"].map((f) =>
-      readFile("tests/preproduction/wargaming/" + f, "utf8")
+      readFile(
+        (f === "controle.ts"
+          ? "supabase/wargaming/"
+          : "tests/preproduction/wargaming/") + f,
+        "utf8",
+      )
     ),
   );
   assert.match(source[1], /const ouverture = 0;/);

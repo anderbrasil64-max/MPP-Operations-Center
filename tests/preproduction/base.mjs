@@ -13,8 +13,9 @@ import {
 
 const droits = "supabase/tests/contracts/02_no_public_table_access.sql";
 
-export async function baseJetableVide() {
-  const database = "mpp_comptes_1_" + randomBytes(5).toString("hex");
+export async function baseJetableVide(maintenance = false) {
+  const prefixe = maintenance === true ? "mpp_maintenance_1_" : "mpp_comptes_1_";
+  const database = prefixe + randomBytes(5).toString("hex");
   // La première instance sert exclusivement à initialiser une base nommée.
   const source = await PGlite.create();
   let loadDataDir;

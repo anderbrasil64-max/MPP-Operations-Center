@@ -81,4 +81,23 @@ export async function verifierMaintenance(database, sqlFile, runPsql) {
   await query("select mpp_maintenance.integrite();");
   await run(retirer);
   console.info("[database] MPP-62 PASS: retrait, réinstallation et second retrait");
+
+  await run(script);
+  await query("select mpp_maintenance.piloter('fermer');");
+  await run("supabase/postdeploy-migrations/20261223195004_alpha_0_13_0_comptes_wargaming.sql");
+  await query("select mpp_maintenance.piloter('ouvrir');");
+  await run("supabase/tests/maintenance/04_concurrence_wg.sql");
+  // Deux connexions distinctes tentent de valider la même première révision.
+  const valider = "select pg_backend_pid(),mpp_wg.decider(s.token_hash,c.dossier,1,true) " +
+    "from app_private.sessions s join mpp_wg.liens a on a.joueur=s.joueur_id " +
+    "cross join mpp_wg.liens c where a.compte=1 and c.compte=2;";
+  const resultats = (await Promise.all([query(valider), query(valider)])).map(s => s.split("|"));
+  assert.notEqual(resultats[0][0],resultats[1][0]);
+  assert.deepEqual(resultats.map(r => r[1]).sort(), ["refus", "validation"]);
+  assert.equal(await query("select count(*)=1 from mpp_wg.decisions where motif='validation';"),"t");
+  await query("select mpp_maintenance.piloter('fermer');");
+  await run("supabase/rollback/fermer_comptes_wargaming.sql");
+  await query("select mpp_maintenance.piloter('ouvrir');");
+  assert.equal(await query("select not mpp_wg.disponible() and (select count(*)=1 from mpp_wg.decisions);"),"t");
+  console.info("[database] MPP-WG PASS: décision unique sur deux connexions et compensation sans perte");
 }

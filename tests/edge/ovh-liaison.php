@@ -65,6 +65,26 @@ try {
     $etat = file_get_contents($dir . '/empreintes');
     if (count(json_decode($etat,true)) !== 1 || str_contains($etat,$secret) ||
         str_contains($etat,$origine[5])) throw new LogicException('Conservation');
+    foreach ([[null,true],[$id+1,true],[$id,false],['invalide',false],[0,false],['incomplet',false]] as [$actuel,$ok]) {
+        $instant+=2;
+        $depart = static function ($api,$champs) use ($clan,$n,$actuel) {
+            if ($api === 'clans/list') return [$clan];
+            if ($api === 'clans/accountinfo') return [$n=>null];
+            if ($api !== 'account/info' || $champs['account_id'] !== $n) throw new LogicException('Compte');
+            return [$n=> $actuel==='incomplet' ? ['account_id'=>$n] : ['account_id'=>$n,'clan_id'=>$actuel]];
+        };
+        $requete = idMpp();
+        $corps=json_encode(['validation',$instant,$requete,$n,$id,'',''],JSON_THROW_ON_ERROR);
+        try {
+            [$rep,$mac]=traiterMpp($corps,signerMpp('demande',$corps,$secret),$secret,$id,$dir,$depart,$instant);
+            $r=json_decode($rep,true,4,JSON_THROW_ON_ERROR);
+            if (!$ok || !hash_equals(signerMpp('reponse',$rep,$secret),$mac) || $r[0]!==$requete ||
+                array_slice($r,2)!==[$n,$id,'hors_clan',null]) throw new LogicException('Sortie');
+        } catch (RuntimeException $e) {
+            if ($ok || $e->getMessage()!=='refus') throw $e;
+        }
+        $total++;
+    }
     file_put_contents($dir . '/empreintes','null');
     $test(['depot',$instant,idMpp(),$n,$id,'','']);
     echo $total." contrôles de liaison PHP réussis.\n";

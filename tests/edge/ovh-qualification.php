@@ -13,8 +13,8 @@ $tests = [
     [[$clan,$clan],[$n=>$membre],'annuaire'],
     [[array_replace($clan,['name'=>'Autre'])],[$n=>$membre],'clan'],
     [[$clan],[$n=>null],'hors_clan'],
-    [[$clan],[$n+1=>$membre],'hors_clan'],
-    [[$clan],[$n=>array_replace($membre,['account_id'=>$n+1])],'hors_clan'],
+    [[$clan],[$n+1=>$membre],'fournisseur'],
+    [[$clan],[$n=>array_replace($membre,['account_id'=>$n+1])],'fournisseur'],
     [[$clan],[$n=>array_replace_recursive($membre,['clan'=>['clan_id'=>$id+1]])],'hors_clan'],
     [[$clan],[$n=>array_replace_recursive($membre,['clan'=>['tag'=>'AUTRE']])],'hors_clan'],
     [[$clan],[$n=>array_replace($membre,['role'=>null])],'grade']

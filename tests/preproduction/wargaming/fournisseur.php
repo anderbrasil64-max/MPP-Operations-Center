@@ -57,8 +57,11 @@ function membreMpp(int $numero, array $clan, callable $lire): array {
         'account_id'=>$numero, 'fields'=>'account_id,role,clan.clan_id,clan.tag'
     ]);
     $m = $donnees[$numero] ?? null;
-    if (count($donnees) !== 1 || ($m['account_id'] ?? null) !== $numero ||
-        ($m['clan']['clan_id'] ?? null) !== $clan['clan_id'] ||
+    if (count($donnees) !== 1 || !array_key_exists($numero, $donnees) ||
+        ($m !== null && (!is_array($m) || ($m['account_id'] ?? null) !== $numero))) {
+        throw new RuntimeException('fournisseur');
+    }
+    if (($m['clan']['clan_id'] ?? null) !== $clan['clan_id'] ||
         ($m['clan']['tag'] ?? null) !== '-MPP1') throw new RuntimeException('hors_clan');
     if (!is_string($m['role'] ?? null) || !preg_match('/^[a-z_]{1,32}$/D', $m['role'])) {
         throw new RuntimeException('grade');

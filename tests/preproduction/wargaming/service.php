@@ -79,7 +79,21 @@ function traiterMpp(string $texte, string $signature, string $secret, int $clan,
             $defi === '' && $trace === '');
     }
     reserverMpp($dir, $cles, $instant);
-    $m = verifierMpp($numero, $lire, $clan);
+    try {
+        $m = verifierMpp($numero, $lire, $clan);
+    } catch (RuntimeException $erreur) {
+        if ($erreur->getMessage() !== 'hors_clan') throw $erreur;
+        // Une fiche de clan vide est ambiguë. Exiger une seconde source
+        // positive pour le même compte avant de signaler une sortie du clan.
+        $comptes = $lire('account/info', ['account_id'=>$numero,'fields'=>'account_id,clan_id']);
+        $fiche = $comptes[$numero] ?? null;
+        verifierFormatMpp(count($comptes) === 1 && is_array($fiche) &&
+            ($fiche['account_id'] ?? null) === $numero && array_key_exists('clan_id', $fiche));
+        $actuel = $fiche['clan_id'];
+        verifierFormatMpp($actuel === null || (is_int($actuel) && $actuel > 0 && $actuel !== $clan));
+        $message = json_encode([$id,time(),$numero,$clan,'hors_clan',null],JSON_THROW_ON_ERROR);
+        return [$message, signerMpp('reponse', $message, $secret)];
+    }
     $role = $m['rep']['data'][$numero]['role'];
     verifierFormatMpp(in_array($role, ['commander', 'executive_officer', 'personnel_officer',
         'combat_officer', 'intelligence_officer', 'quartermaster', 'recruitment_officer',
