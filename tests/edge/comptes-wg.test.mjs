@@ -12,7 +12,7 @@ import { fournisseursFictifs, origine, racine, migration, retourSigne } from "..
 import { preparerPremierCommandant } from "../preproduction/premier-commandant.mjs";
 import { activitesJetables } from "../preproduction/activites-wg.mjs";
 import { verifierActivites } from "./droits-clan.mjs";
-import { fermeture, verifierRetrait } from "../preproduction/fermeture-rpc.mjs";
+import { fermeture, ouvertureSansTaches, verifierRetrait } from "../preproduction/fermeture-rpc.mjs";
 
 const alea = () => randomBytes(32).toString("hex");
 const h = (s) => createHash("sha256").update(s).digest("hex");
@@ -132,7 +132,13 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
       await refuserLot();
       await lire("revoke select(pseudo) on public.joueurs from anon");
     });
-    await t.test("Fermeture de sept RPC publiques et rejeu sans changer les droits du service", async () =>
+    await t.test("Ouverture sans tâches interdite avant la fermeture des anciennes RPC", async () => {
+      await assert.rejects(fichier(db, ouvertureSansTaches), /P0001/);
+      await db.exec("rollback");
+      await lire("select mpp_maintenance.verifier_pause()");
+      assert.equal((await une("select mpp_wg.disponible() as ouvert")).ouvert, false);
+    });
+    await t.test("Fermeture des sept RPC, rejeu, ouverture et retour en maintenance sans relancer les tâches", async () =>
       verifierRetrait(lire, chemin => fichier(db, chemin)));
     const scenario = async (n, f) => {
       let passe = false;

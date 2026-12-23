@@ -26,6 +26,18 @@ Cette opération est séparée de la bascule 06 et du nettoyage 07. Elle intervi
 
 En cas d’échec avant validation, la transaction annule le retrait. En cas d’incident après validation, garder les anciennes entrées fermées et les tâches suspendues. Rétablir uniquement le paquet privé antérieur si le nouveau contrôle échoue. Toute reprise fonctionnelle passe par une correction testée sous maintenance, sans redonner les autorisations aux anciens clients.
 
+### Enregistrement de cette opération privée
+
+La simulation liée a indiqué un seul ajout sous la référence locale `20261224001500`. Le projet a enregistré le même SQL sous la référence `20261223234624`. Le fichier local reprend cette dernière référence après comparaison du contenu. Ne pas rejouer le fichier sous son nom initial. Aucun changement de registre à effectuer.
+
+### Répétition de la sortie de maintenance sans reprise des tâches
+
+Le pilote ordinaire restaure les activations mémorisées à la fermeture. Pour conserver les quatre tâches à l’arrêt lors d’une ouverture ultérieure, la procédure manuelle [ouvrir_sans_relancer.sql](../supabase/maintenance/ouvrir_sans_relancer.sql) vérifie la maintenance, les droits clients, les sessions, les files et les identifiants des tâches. Dans une transaction unique, elle écarte les intentions de reprise enregistrées, appelle le pilote puis vérifie que les quatre tâches restent désactivées. Toute divergence annule la transaction.
+
+Cette procédure a uniquement été testée sur une copie isolée. La garder en dehors des migrations. Avant toute exécution réelle, obtenir l’accord d’ouverture, vérifier la sauvegarde et conserver séparément la liste des tâches à examiner pour une reprise individuelle. Pour refermer, utiliser le pilote de fermeture et vérifier les protections et l’arrêt des tâches. Aucune reprise de notification n’est implicite.
+
+Après l’installation, les deux rôles clients ont perdu le droit d’exécuter les sept fonctions et le service a conservé ses droits. Les 16 protections sont actives. Les données métier et les séquences correspondent à la sauvegarde. Le paquet privé des comptes contient onze fichiers et les huit routes refusent les appels anonymes. Le site et les tâches restent fermés. Une ouverture nécessitera notamment la qualification des échanges réels, la décision sur la première demande admissible, la validation des tâches et l’autorisation de publication.
+
 ## Ordre obligatoire
 
 | Phase | Fichier | Objectif | Condition avant execution | Compensation |

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-export const fermeture="supabase/postdeploy-migrations/20261224001500_alpha_0_13_0_fermer_rpc_historiques.sql";
+export const fermeture="supabase/postdeploy-migrations/20261223234624_alpha_0_13_0_fermer_rpc_historiques.sql";
+export const ouvertureSansTaches="supabase/maintenance/ouvrir_sans_relancer.sql";
 
 // Cette vérification n'est appelée que sur une base de scénario isolée.
 export async function verifierRetrait(lire, appliquer) {
@@ -22,4 +23,17 @@ export async function verifierRetrait(lire, appliquer) {
        not exists(select from cron.job where active) and cardinality(mpp_maintenance.cibles())=16 as ok`);
     assert.equal(cloture.ok,true);
   }
+  // Ne jamais activer une tâche, même transitoirement. Les quatre entrées
+  // du plan imitent le cas réel, y compris les quatre reprises demandées.
+  await lire("update mpp_maintenance.planification set active_avant=true");
+  await lire("alter table cron.job add constraint pas_de_reprise check (not active)");
+  await appliquer(ouvertureSansTaches);
+  const [sortie]=await lire(`select mpp_wg.disponible() and
+    (select count(*)=4 and bool_and(not active) from cron.job) as ok`);
+  assert.equal(sortie.ok,true);
+  await lire("select mpp_maintenance.piloter('fermer')");
+  await lire("select mpp_maintenance.verifier_pause()");
+  const [retour]=await lire(`select not mpp_wg.disponible() and
+    (select count(*)=4 and bool_and(not active_avant) from mpp_maintenance.planification) as ok`);
+  assert.equal(retour.ok,true);
 }
