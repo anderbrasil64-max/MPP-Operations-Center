@@ -18,7 +18,7 @@
   --or: #ffb364;
   --bleu: #7abfff;
   --violet: #baabff;
-  --photo: url("images/mpp-alpes.jpg?v=0.13.0.4");
+  --photo: url("images/mpp-alpes.jpg?v=0.13.0.5");
   --rail: clamp(228px, 17.5vw, 260px);
   --gouttiere: clamp(22px, 2.4vw, 44px);
   --rayon: 13px;
@@ -488,6 +488,30 @@ body:has(#modal-overlay) { overflow: hidden; }
   .discord-link-zone, .presence-date-row, .today-competition { padding: 14px; }
   .competition-card h3 { max-width: 100%; }
   .competition-etat { position: static; max-width: 100%; }
+}
+/* Connexion du clan et décisions des officiers */
+.wg-vue, .wg-formulaire { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.wg-entete { display: grid; gap: 7px; }
+.wg-rubrique { color: var(--accent); font-weight: 700; font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; }
+.wg-texte { color: var(--discret); font-size: .94rem; line-height: 1.55; }
+.wg-vue button { min-height: 46px; }
+.wg-note { border-left: 3px solid var(--accent); font-size: .9rem; border-radius: 0 7px 7px 0; padding: 11px 15px; background: var(--nuance); }
+.wg-alerte { border-color: var(--rouge); background: color-mix(in srgb, var(--rouge) 9%, transparent); }
+.wg-reprise, .wg-file { border-top: 1px solid var(--ligne); display: grid; gap: 10px; padding-top: 22px; margin-top: 4px; }
+.wg-reprise button { margin-top: 6px; }
+.wg-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.wg-actions button { flex: 1 1 132px; }
+.wg-grades { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; font-size: .92rem; }
+.wg-grades dt { color: var(--discret); }
+.wg-grades dd { margin: 0; text-align: right; color: var(--titre); font-weight: 600; }
+.wg-file ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.wg-demande { padding: 16px; background: var(--surface); border-radius: var(--rayon); border: 1px solid var(--ligne); }
+.wg-demande .wg-actions { margin-top: 14px; }
+@media (max-width: 430px) {
+  .wg-vue { gap: 16px; }
+  .wg-grades { grid-template-columns: 1fr; gap: 3px; }
+  .wg-grades dd { text-align: left; }
+  .wg-grades dt:not(:first-child) { margin-top: 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

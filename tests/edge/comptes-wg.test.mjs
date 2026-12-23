@@ -1,45 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   baseJetableVide,
   fichier,
   reconstruirePhaseSix,
 } from "../preproduction/base.mjs";
 import { creerComptes, droits } from "../../supabase/wargaming/comptes.ts";
-import { nomComptes, siteMPP } from "../../supabase/wargaming/controle.ts";
-import { consulterOvh } from "../../supabase/wargaming/liaison.ts";
+import { siteMPP } from "../../supabase/wargaming/controle.ts";
+import { fournisseursFictifs, origine, racine, migration, retourSigne } from "../preproduction/fournisseurs-wg.mjs";
+import { preparerPremierCommandant } from "../preproduction/premier-commandant.mjs";
 
-const origine = "https://" + "a".repeat(20) + ".supabase.co";
-const racine = origine + "/functions/v1/" + nomComptes + "/";
-const ns = "http://specs.openid.net/auth/2.0",
-  op = "https://eu.wargaming.net/id/openid/";
 const alea = () => randomBytes(32).toString("hex");
 const h = (s) => createHash("sha256").update(s).digest("hex");
-const migration =
-  "supabase/postdeploy-migrations/20261223203433_alpha_0_13_0_comptes_wargaming.sql";
-const roles = [
-  "",
-  "commander",
-  "executive_officer",
-  "personnel_officer",
-  "combat_officer",
-  "intelligence_officer",
-  "quartermaster",
-  "recruitment_officer",
-  "junior_officer",
-  "private",
-  "recruit",
-  "reservist",
-];
-const clan = randomInt(1000000, 2000000);
-const base = randomInt(10000000, 20000000);
-const profils = new Map();
-const joueur = (n, rang) => {
-  const j = { n: base + n, rang, nom: "EssaiMPP_" + n };
-  profils.set(j.n, j);
-  return j;
-};
+const { clan, joueur, consulter, envoyer } = fournisseursFictifs();
 const commandant = joueur(1, 1),
   adjoint = joueur(2, 2),
   personnel = joueur(3, 3),
@@ -49,42 +23,6 @@ const commandant = joueur(1, 1),
   nouveau = joueur(7, 11),
   refuse = joueur(8, 10),
   sortant = joueur(9, 8);
-const secret = randomBytes(32);
-const mac = (sens, texte) =>
-  createHmac("sha256", secret).update("mpp/v1/" + sens + "\n" + texte).digest(
-    "hex",
-  );
-const consulter = consulterOvh(clan, secret.toString("hex"), async (s, m) => {
-  if (m !== mac("demande", s)) throw new Error("Canal");
-  const [, date, id, n, c] = JSON.parse(s);
-  const j = profils.get(n);
-  if (!j || j.panne) throw new Error("Indisponible");
-  const texte = JSON.stringify([
-    id,
-    date,
-    n,
-    c,
-    j.rang ? "-MPP1" : "hors_clan",
-    j.rang ? roles[j.rang] : null,
-  ]);
-  return { texte, signature: j.invalide ? alea() : mac("reponse", texte) };
-});
-const envoyer = async (url, options) => {
-  if (
-    url === op && options.body.get("openid.mode") === "check_authentication"
-  ) {
-    return new Response("ns:" + ns + "\nis_valid:true\n");
-  }
-  if (
-    options.method !== "GET" || !url.startsWith("https://eu.wargaming.net/id/")
-  ) throw new Error("Destination");
-  return new Response(
-    '<xrds:XRDS xmlns:xrds="xri://$xrds" xmlns="xri://$xrd*($v*2.0)"><XRD>' +
-      "<Service><Type>" + ns + "/signon</Type><URI>" + op +
-      "</URI></Service></XRD></xrds:XRDS>",
-    { headers: { "content-type": "application/xrds+xml" } },
-  );
-};
 test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
   const db = await baseJetableVide(true);
   try {
@@ -104,6 +42,10 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
     };
     const une = async (...args) => (await lire(...args))[0];
     const traiter = creerComptes({ origine, clan, lire, consulter, envoyer });
+    const preparer = (options = {}) =>
+      preparerPremierCommandant({ db, clan, consulter, ...options });
+    const confirmer = (apercu) =>
+      apercu.confirmer({ accord: true, reference: apercu.reference });
     const post = async (route, body = {}, session, origin = siteMPP) => {
       const r = await traiter(
         new Request(racine + route, {
@@ -124,31 +66,7 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
       const depart = await traiter(
         new Request(racine + "depart?onglet=" + h(verificateur)),
       );
-      assert.equal(depart.status, 303);
-      const cookie = depart.headers.get("set-cookie").split(";")[0];
-      const retour = new URL(
-        new URL(depart.headers.get("location")).searchParams.get(
-          "openid.return_to",
-        ),
-      );
-      const identite = "https://eu.wargaming.net/id/" + j.n + "-" + j.nom + "/";
-      const assertion = {
-        ns,
-        mode: "id_res",
-        op_endpoint: op,
-        return_to: retour.href,
-        claimed_id: identite,
-        identity: identite,
-        assoc_handle: alea(),
-        sig: alea(),
-        signed:
-          "op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle",
-        response_nonce: new Date().toISOString().slice(0, 19) + "Z" + alea(),
-      };
-      for (const [k, v] of Object.entries(assertion)) {
-        retour.searchParams.set("openid." + k, v);
-      }
-      const rep = await traiter(new Request(retour, { headers: { cookie } }));
+      const rep = await retourSigne(traiter, j, depart);
       if (erreurs.length) throw new Error(erreurs.shift());
       const lieu = new URL(rep.headers.get("location"));
       assert.ok(
@@ -233,6 +151,8 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
           db.query("delete from mpp_wg.liens"),
           (e) => e.code === "PT503",
         );
+        await assert.rejects(preparer(), /Désignation impossible/);
+        await assert.rejects(preparer({ db: {} }), /Désignation impossible/);
         await lire("select mpp_maintenance.piloter('ouvrir')");
       },
     );
@@ -259,17 +179,116 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
       },
     );
     await scenario(
-      "Seul le commandant fictif est initialisé hors parcours. Les trois grades supérieurs peuvent valider",
+      "Un adjoint ou un dossier sans preuve récente ne peuvent pas devenir le premier responsable",
       async () => {
+        assert.equal((await connexion(adjoint)).etat, "attente");
+        await assert.rejects(preparer(), /Désignation impossible/);
         assert.equal((await connexion(commandant)).etat, "attente");
         await lire(
-          "update mpp_wg.liens set etat='actif',grade=1 where compte=$1",
+          "update mpp_wg.preuves set cree=clock_timestamp()-interval '6 minutes' where compte=$1",
           [commandant.n],
         );
-        await lire(
-          "update public.joueurs set statut='Actif',roles='Officier' where pseudo=$1",
-          [commandant.nom],
+        await assert.rejects(preparer(), /Désignation impossible/);
+        assert.equal((await connexion(commandant)).etat, "attente");
+        await assert.rejects(preparer({ clan: clan + 1 }), /Désignation impossible/);
+      },
+    );
+    await scenario(
+      "Deux dossiers de commandant bloquent le choix au lieu de choisir le premier arrivé",
+      async () => {
+        await lire("begin");
+        try {
+          assert.equal((await connexion(joueur(19, 1))).etat, "attente");
+          await assert.rejects(preparer(), /Désignation impossible/);
+        } finally {
+          await lire("rollback");
+        }
+      },
+    );
+    await scenario(
+      "L’accord séparé est indispensable, nominatif, éphémère et utilisable une seule fois",
+      async () => {
+        const essai = await preparer();
+        assert.equal(essai.pseudo, commandant.nom);
+        assert.equal(essai.grade, "Commandant");
+        await assert.rejects(essai.confirmer(), /Désignation impossible/);
+        await assert.rejects(confirmer(essai), /Désignation impossible/);
+        const refus = await preparer();
+        await assert.rejects(refus.confirmer({ accord: false, reference: refus.reference }));
+        const autre = await preparer();
+        await assert.rejects(autre.confirmer({ accord: true, reference: essai.reference }));
+        let avance = 0;
+        const perime = await preparer({ maintenant: () => Date.now() + avance });
+        avance = 120001;
+        await assert.rejects(confirmer(perime), /Désignation impossible/);
+        assert.equal((await profil(commandant)).grade, 11);
+      },
+    );
+    await scenario(
+      "Nouveau contrôle signé obligatoire après accord, sans promotion si panne, départ ou modification",
+      async () => {
+        for (const [cle, valeur] of [["invalide", true], ["panne", true], ["rang", 2], ["rang", 0]]) {
+          const apercu = await preparer();
+          const avant = commandant[cle];
+          commandant[cle] = valeur;
+          await assert.rejects(confirmer(apercu), /Désignation impossible/);
+          commandant[cle] = avant;
+        }
+        await assert.rejects(preparer({ consulter: async () => ({
+          clan, rang: 1, date: Date.now() - 31000,
+        }) }));
+        const ancienDossier = await preparer();
+        await lire("update mpp_wg.liens set dossier=gen_random_uuid() where compte=$1", [commandant.n]);
+        await assert.rejects(confirmer(ancienDossier), /Désignation impossible/);
+        const gele = await preparer();
+        await lire("select mpp_maintenance.piloter('fermer')");
+        await assert.rejects(confirmer(gele), /Désignation impossible/);
+        await lire("select mpp_maintenance.piloter('ouvrir')");
+        assert.equal((await profil(commandant)).statut, "Inactif");
+      },
+    );
+    await scenario(
+      "Une erreur d’audit annule toute la désignation, puis un seul accord concurrent aboutit sans session",
+      async () => {
+        await lire("alter table mpp_wg.decisions add constraint simuler_erreur check (motif <> 'validation')");
+        await assert.rejects(confirmer(await preparer()), (e) => e.code === "23514");
+        await lire("alter table mpp_wg.decisions drop constraint simuler_erreur");
+        assert.equal((await profil(commandant)).grade, 11);
+        assert.equal((await profil(commandant)).statut, "Inactif");
+        const a = await preparer(), b = await preparer();
+        const resultats = await Promise.allSettled([confirmer(a), confirmer(b)]);
+        assert.equal(resultats.filter((r) => r.status === "fulfilled").length, 1);
+        assert.equal((await profil(commandant)).roles, "Officier");
+        assert.equal((await une("select count(*)::int n from mpp_wg.decisions " +
+          "where motif='validation' and officier is null and apres=1")).n, 1);
+        assert.equal(
+          (await une("select count(*)::int n from app_private.sessions where revoque_a is null")).n, 0,
         );
+        await assert.rejects(preparer(), /Désignation impossible/);
+      },
+    );
+    await scenario(
+      "Le départ du seul commandant et son retour ne rouvrent jamais la première désignation",
+      async () => {
+        await lire("begin");
+        try {
+          const unique = await session(commandant);
+          commandant.rang = 0;
+          assert.equal((await moi(unique)).status, 403);
+          commandant.rang = 1;
+          assert.equal((await connexion(commandant)).etat, "attente");
+          assert.equal((await connexion(commandant)).etat, "attente");
+          assert.equal((await une("select count(*)::int n from mpp_wg.liens where etat='actif'")).n, 0);
+          await assert.rejects(preparer(), /Désignation impossible/);
+        } finally {
+          commandant.rang = 1;
+          await lire("rollback");
+        }
+      },
+    );
+    await scenario(
+      "Le commandant doit se reconnecter. Les trois grades supérieurs peuvent ensuite valider",
+      async () => {
         chef = await session(commandant);
         assert.equal((await moi(chef)).grade, 1);
         for (

@@ -12,7 +12,7 @@ test("Retour de connexion privé, preuve par onglet et retrait de session après
   const site = "https://mpp-clan.fr/";
   const origine = "https://" + "a".repeat(20) + ".supabase.co";
   const service = origine + "/functions/v1/mpp-comptes-wg/";
-  const source = await readFile("supabase/wargaming/client.mjs", "utf8");
+  const source = await readFile("js/client-wargaming.mjs", "utf8");
   const ticket = randomBytes(32).toString("hex"),
     session = randomBytes(32).toString("hex");
   let empreinte, prouve = false, controle = false;

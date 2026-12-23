@@ -37,7 +37,7 @@ export default [
     }
   },
   {
-    files: ["scripts/**/*.mjs", "tests/**/*.mjs", "playwright.config.js"],
+    files: ["js/**/*.mjs", "scripts/**/*.mjs", "tests/**/*.mjs", "playwright.config.js"],
     languageOptions: { ecmaVersion: 2022, sourceType: "module" },
     plugins: { security },
     rules: {

@@ -121,10 +121,12 @@ async function installerSupabaseSimule(page, options = {}) {
   await page.route("**/", async (route) => {
     const response = await route.fetch();
     const html = await response.text();
-    const sansClientSupabase = html.replace(
-      /<script\s+defer\s+src="vendor\/supabase-js-2\.95\.0\.min\.js"><\/script>/s,
-      ""
-    );
+    const sansClientSupabase = html
+      .replace('<script defer src="app.js?', '<script defer data-banc-historique src="app.js?')
+      .replace(
+        /<script\s+defer\s+src="vendor\/supabase-js-2\.95\.0\.min\.js"><\/script>/s,
+        ""
+      );
     await route.fulfill({ response, body: sansClientSupabase });
   });
 }
@@ -231,7 +233,7 @@ test("connexion, protection XSS et absence de credential persiste", async ({ pag
   const consoleErrors = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   await page.goto("/");
-  await expect(page.getByText("Alpha 0.13.0.4 - Interface MPP")).toBeVisible();
+  await expect(page.getByText("Alpha 0.13.0.5 - Interface MPP")).toBeVisible();
   const payload = "<img src=x onerror='globalThis.__xss=1'>";
   await page.getByLabel("Pseudo", { exact: true }).fill(payload);
   await page.getByLabel("Code d’accès", { exact: true }).fill("code-test-valide");

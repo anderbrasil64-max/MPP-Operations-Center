@@ -5,7 +5,7 @@ import test from "node:test";
 
 async function browserSources() {
   const files = ["app.js", "supabase.js"];
-  for (const name of await readdir("js")) if (name.endsWith(".js")) files.push(path.join("js", name));
+  for (const name of await readdir("js")) if (/\.m?js$/.test(name)) files.push(path.join("js", name));
   return Promise.all(files.map(async (file) => ({ file, source: await readFile(file, "utf8") })));
 }
 

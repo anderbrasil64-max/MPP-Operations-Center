@@ -1,13 +1,31 @@
 /* ==========================================================
    MPP OPERATIONS CENTER
    Orchestrateur frontend
-   Version Alpha 0.13.0.4 - Interface MPP
+   Version Alpha 0.13.0.5 - Interface MPP
    ========================================================== */
 
 (function initialiserMPP(global) {
   "use strict";
 
   const UI = global.MPPUI;
+  // Le banc de régression injecte cet attribut uniquement sur son serveur local.
+  const bancHistorique = global.location.protocol === "http:" &&
+    global.location.hostname === "127.0.0.1" &&
+    document.currentScript?.hasAttribute("data-banc-historique");
+  if (!bancHistorique) {
+    global.MPPSession.toutEffacer();
+    import("./js/acces-wg.mjs?v=0.13.0.5")
+      .then(({ demarrerAcces }) => demarrerAcces())
+      .catch(() => {
+        if (global.location.hash.startsWith("#mpp-wg=")) {
+          global.history.replaceState(null, "", global.location.pathname);
+        }
+        document.getElementById("contenu").replaceChildren(
+          UI.element("p", { role: "alert" }, "Connexion indisponible. Recharge la page pour réessayer.")
+        );
+      });
+    return;
+  }
   const State = global.MPPState;
   const Logger = global.MPPLogger;
   const Joueurs = global.MPPJoueurs;

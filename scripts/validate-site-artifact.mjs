@@ -10,6 +10,8 @@ const expected = new Set([
   "images/mpp-alpes.jpg",
   "index.html",
   "js/config.js",
+  "js/acces-wg.mjs",
+  "js/client-wargaming.mjs",
   "js/competitions.js",
   "js/dialog.js",
   "js/discord.js",
