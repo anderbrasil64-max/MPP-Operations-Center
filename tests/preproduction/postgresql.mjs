@@ -16,6 +16,8 @@ import { remplacerServeur, verifierRecuperation, verifierRedemarrage } from "./v
 import { sansProprietaire, verifierInterruption } from "./verification-interruption.mjs";
 import { verifierProprietaire } from "./proprietaire.mjs";
 import { verifierRepetition } from "./repetition.mjs";
+import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mjs";
+import { verifierConcurrence } from "../socle/concurrence.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
 
 function adapter(pool, controle) {
@@ -208,6 +210,21 @@ export async function verifierPostgres(database, sqlFile, { repetition = false }
     console.info(repetition
       ? "[database] MPP-CLAN PASS 13 tables inchangées et rôle retiré"
       : "[database] MPP-HTTP PASS attribution, 13 tables inchangées et rôle retiré");
+    if (repetition) {
+      etape = "extension fermée du verrou privé";
+      await installer(db, chemin => sqlFile(chemin, database));
+      console.info("[database] MPP-SOCLE PASS 36 tables, 144 refus, 5 tâches fictives");
+      etape = "annulation puis remise à zéro sur base jetable";
+      await reinitialiser(db);
+      console.info("[database] MPP-SOCLE PASS annulation vérifiée, 31 tables vidées et 10 séquences réinitialisées");
+      etape = "premier administrateur indépendant et réouverture";
+      const direction = await enroler(db);
+      await rouvrir(db, direction);
+      console.info("[database] MPP-SOCLE PASS propriétaire privé, officier distinct et reprise sélective");
+      etape = "fermeture concurrente et double confirmation du même défi";
+      await verifierConcurrence(pool, db, direction);
+      console.info("[database] MPP-SOCLE PASS fermeture bloquée, intervention isolée et défi unique sur deux connexions");
+    }
   } catch (e) {
     // Seuls le nom fixe de l’étape et un éventuel SQLSTATE sont journalisés.
     if (e.message?.startsWith("Échec du parcours multiconnexion · ")) throw e;
