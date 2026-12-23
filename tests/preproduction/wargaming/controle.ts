@@ -14,7 +14,22 @@ const obligatoires = [
   "response_nonce",
   "assoc_handle",
 ];
-const admis = new Set(["mode", "ns", "sig", "signed", ...obligatoires]);
+// Wargaming peut joindre l'extension PAPE. Ses indications sont vérifiées
+// avec le reste du message et ne confèrent aucun droit ni second facteur MPP.
+const pape = [
+  "ns.pape",
+  "pape.auth_policies",
+  "pape.auth_level.ns.nist",
+  "pape.auth_level.nist",
+];
+const admis = new Set([
+  "mode",
+  "ns",
+  "sig",
+  "signed",
+  ...obligatoires,
+  ...pape,
+]);
 const protection = {
   "Cache-Control": "no-store, private",
   "Content-Type": "text/plain; charset=utf-8",
@@ -139,15 +154,46 @@ async function verifierProfil(identite: string, envoyer: Transport) {
   const enveloppe =
     '<xrds:XRDS xmlns:xrds="xri://$xrds" xmlns="xri://$xrd*($v*2.0)"><XRD>';
   const contenu = xml.startsWith(debut) ? xml.slice(debut.length) : xml;
-  const service = "<Type>" + ns + "/signon</Type><URI>" + fournisseur +
-    "</URI>";
+  // Le profil EU peut annoncer aussi OpenID 1.0. On exige toujours 2.0 et
+  // le même fournisseur HTTPS, sans possibilité de repli sur 1.0.
+  const service = "<Type>" + ns + "/signon</Type>";
+  const uri = "<URI>" + fournisseur + "</URI>";
+  const fin = "</Service></XRD></xrds:XRDS>";
+  const variantes = [
+    uri,
+    uri + "<LocalID>" + identite + "</LocalID>",
+    "<Type>http://openid.net/signon/1.0</Type>" + uri +
+    "<LocalID>" + identite + "</LocalID>",
+  ];
   exiger(
     ['<Service priority="0">', "<Service>"].some((ouv) =>
-      ["", "<LocalID>" + identite + "</LocalID>"].some((local) =>
-        contenu ===
-          enveloppe + ouv + service + local + "</Service></XRD></xrds:XRDS>"
+      variantes.some((reste) =>
+        contenu === enveloppe + ouv + service + reste + fin
       )
     ),
+  );
+}
+
+function verifierExtension(p: URLSearchParams, signes: string[]) {
+  if (!pape.some((n) => p.has("openid." + n))) return;
+  exiger(pape.every((n) => signes.includes(n)));
+  exiger(
+    p.get("openid.ns.pape") === "http://specs.openid.net/extensions/pape/1.0",
+  );
+  exiger(
+    p.get("openid.pape.auth_level.ns.nist") ===
+      "http://csrc.nist.gov/publications/nistpubs/800-63/SP800-63V1_0_2.pdf",
+  );
+  exiger(/^[0-4]$/.test(p.get("openid.pape.auth_level.nist") ?? ""));
+  const politiques = (p.get("openid.pape.auth_policies") ?? "").split(" ");
+  const racine = "http://schemas.openid.net/pape/policies/2007/06/";
+  exiger(
+    politiques.length === new Set(politiques).size &&
+      politiques.every((v) =>
+        ["none", "multi-factor", "multi-factor-physical", "phishing-resistant"]
+          .some((politique) => v === racine + politique)
+      ) &&
+      (!politiques.includes(racine + "none") || politiques.length === 1),
   );
 }
 
@@ -182,6 +228,7 @@ function lireAssertion(
       signes.every((n) => admis.has(n) && p.has("openid." + n)),
   );
   exiger(obligatoires.every((n) => signes.includes(n)) && p.has("openid.sig"));
+  verifierExtension(p, signes);
   const identite = p.get("openid.claimed_id") ?? "";
   const profil =
     /^https:\/\/eu\.wargaming\.net\/id\/([1-9]\d{0,9})-[a-zA-Z0-9_]{3,24}\/$/

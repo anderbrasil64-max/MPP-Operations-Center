@@ -9,6 +9,8 @@ L’essai vérifie le retour HTTPS et l’identité publique du joueur. Il ne cr
 3. Le serveur impose l’adresse du fournisseur, la destination du retour, les champs signés, le délai et la concordance des identités. Il vérifie la signature directement auprès du fournisseur, puis la déclaration XRDS du profil EU. Toute réponse ambiguë, expirée ou inattendue est refusée.
 4. Le serveur efface le cookie lors du retour puis redirige vers une adresse sans données du joueur. Un retour validé produit un HTTP 303 vers `fin`. Un refus produit un HTTP 302 vers `refus/` et une étape fixe. Visiter `fin` directement ne prouve rien.
 
+Quand Wargaming indique une méthode de connexion via [l’extension PAPE](https://openid.net/specs/openid-provider-authentication-policy-extension-1_0.html), le contrôle accepte uniquement les quatre champs attendus ensemble et signés. Il les transmet à Wargaming pour validation. Le niveau annoncé ne dispense jamais du second facteur MPP. La présence d’OpenID 1.0 dans la déclaration du profil EU est admise uniquement avec la déclaration 2.0, l’adresse HTTPS attendue et l’identité locale exacte. Aucun repli sur 1.0 n’est possible.
+
 Le contrôle du clan dans `clan.ts` est une simulation locale séparée. Il compare le numéro de compte vérifié et le numéro du clan attendu à la réponse simulée, sans faire confiance au tag ou au grade. Il reste exclu du paquet HTTPS. Le contrôle public via OVHcloud et la connexion OpenID restent à réunir avant toute inscription.
 
 ## Vérifications et fermeture

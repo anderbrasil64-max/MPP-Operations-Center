@@ -101,6 +101,100 @@ function fournisseur(message) {
   return new Response("ns:" + ns + "\nis_valid:" + message + "\n");
 }
 
+const extension = {
+  "ns.pape": "http://specs.openid.net/extensions/pape/1.0",
+  "pape.auth_policies": "http://schemas.openid.net/pape/policies/2007/06/none",
+  "pape.auth_level.ns.nist":
+    "http://csrc.nist.gov/publications/nistpubs/800-63/SP800-63V1_0_2.pdf",
+  "pape.auth_level.nist": "1",
+};
+function signerExtension(p) {
+  for (const [k, v] of Object.entries(extension)) p.set("openid." + k, v);
+  p.set(
+    "openid.signed",
+    [...parametres, "mode", "ns", "signed", ...Object.keys(extension)].sort()
+      .join(","),
+  );
+}
+function profilEU(compte) {
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml
+    .replace("<URI>", "<Type>http://openid.net/signon/1.0</Type>\n<URI>")
+    .replace("</Service>", "<LocalID>" + compte + "</LocalID></Service>");
+}
+function documentEU(source) {
+  return new Response(source, {
+    headers: { "content-type": type + "; charset=utf-8" },
+  });
+}
+test("OpenID EU – la réponse PAPE complète est transmise au fournisseur sans perte", async () => {
+  const p = await parcours({
+    decouverte: () => documentEU(profilEU(p.compte)),
+  });
+  signerExtension(p.retour.searchParams);
+  assert.equal((await p.soumettre()).status, 303);
+  const transmis = p.appels[0].options.body;
+  for (const [k, v] of Object.entries(extension)) {
+    assert.equal(transmis.get("openid." + k), v);
+  }
+  assert.equal(
+    transmis.get("openid.signed"),
+    p.retour.searchParams.get("openid.signed"),
+  );
+  assert.equal(p.appels[1].cible, p.compte);
+});
+test("OpenID EU – PAPE doit rester complet, signé et conforme au profil accepté", async () => {
+  for (
+    const alterer of [
+      (a) => a.set("openid.signed", parametres.join(",")),
+      (a) => a.set("openid.ns.pape", "https://autre.invalid/"),
+      (a) => a.delete("openid.pape.auth_level.ns.nist"),
+      (a) => a.set("openid.pape.auth_level.ns.nist", "https://autre.invalid/"),
+      (a) => a.set("openid.pape.auth_level.nist", "5"),
+      (a) => a.append("openid.ns.pape", extension["ns.pape"]),
+      (a) => a.set("openid.pape.auth_policies", "inconnue"),
+      (a) =>
+        a.set(
+          "openid.pape.auth_policies",
+          extension["pape.auth_policies"] + " " +
+            extension["pape.auth_policies"].replace("none", "multi-factor"),
+        ),
+      (a) => a.append("openid.pape.role", "admin"),
+    ]
+  ) {
+    const p = await parcours();
+    signerExtension(p.retour.searchParams);
+    alterer(p.retour.searchParams);
+    await refuse(p);
+    assert.equal(p.appels.length, 0);
+  }
+});
+test("OpenID EU – le niveau PAPE ne remplace jamais la vérification de signature", async () => {
+  const p = await parcours({ verification: () => fournisseur("false") });
+  signerExtension(p.retour.searchParams);
+  p.retour.searchParams.set("openid.pape.auth_level.nist", "4");
+  await refuse(p);
+  assert.equal(p.appels.length, 1);
+});
+test("OpenID EU – pas de repli sur 1.0, de délégation ni de changement de fournisseur", async () => {
+  for (
+    const modifier of [
+      (x) => x.replace("<Type>" + ns + "/signon</Type>", ""),
+      (x) => x.replace("JoueurEssai", "AutreCompte"),
+      (x) => x.replace(op, "https://autre.invalid/"),
+      (x) =>
+        x.replace("http://openid.net/signon/1.0", "https://autre.invalid/"),
+      (x) => x.replace("<XRD>", "<XRD><Service>"),
+    ]
+  ) {
+    const p = await parcours({
+      decouverte: () => documentEU(modifier(profilEU(p.compte))),
+    });
+    signerExtension(p.retour.searchParams);
+    await refuse(p);
+    assert.equal(p.appels.length, 2);
+  }
+});
+
 async function parcours(
   { verifierMembre, verification, decouverte, age = 0 } = {},
 ) {
