@@ -1,4 +1,7 @@
 import { test, expect } from "@playwright/test";
+import { baseIntegree } from "../preproduction/base.mjs";
+import { trousseSimulee } from "../preproduction/identites.mjs";
+import { avecCoupure } from "../preproduction/interruption.mjs";
 import { demarrerPreproduction } from "../preproduction/serveur.mjs";
 
 test.use({ trace: "off", serviceWorkers: "block", screenshot: "off", video: "off" });
@@ -49,6 +52,46 @@ test("perte du facteur et récupération, les anciens onglets restent sans accè
     await expect(prive(membre)).toHaveCount(0);
     expect(await nouvelle.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie.length]))
       .toEqual([0, 0, 0]);
+    expect(await context.cookies()).toHaveLength(0);
+  } finally {
+    await essai.fermer();
+  }
+});
+
+test("double perte et coupure, la reprise ne rend aucun privilège aux anciens onglets", async ({ page, context }) => {
+  test.setTimeout(90000);
+  const { fabrique, couper } = avecCoupure(baseIntegree);
+  const essai = await demarrerPreproduction(fabrique, { trousse: trousseSimulee({ reserve: true }) });
+  const guide = await context.newPage();
+  const prive = p => p.getByRole("region", { name: "Session privée" });
+  try {
+    const initial = await essai.connecterProprietaire();
+    await Promise.all([initial.ouvrir(page), essai.officier.ouvrir(guide)]);
+    await expect(prive(page)).toBeVisible();
+    await essai.signalerDoublePerte();
+    await page.getByRole("button", { name: "Actualiser" }).press("Enter");
+    await expect(page.getByRole("alert")).toBeFocused();
+    await expect(page.locator("main")).toBeEmpty();
+    await expect(essai.recupererProprietaire()).rejects.toMatchObject({ status: 403 });
+    await couper(essai.utiliserReserve);
+    await expect(essai.connecterProprietaire()).rejects.toMatchObject({ status: 403 });
+    await guide.getByRole("button", { name: "Actualiser" }).press("Enter");
+    await expect(guide.getByText("Guide · Officier du personnel")).toBeVisible();
+    await expect(prive(guide)).toHaveCount(0);
+
+    await essai.reprendreRecuperation();
+    await expect(essai.reprendreRecuperation()).rejects.toMatchObject({ status: 403 });
+    await page.reload();
+    await expect(page.getByRole("alert")).toHaveText("Session de simulation terminée.");
+    const nouvelle = await context.newPage();
+    const privee = await essai.connecterProprietaire();
+    await privee.ouvrir(nouvelle);
+    await expect(prive(nouvelle)).toBeVisible();
+    await expect(prive(guide)).toHaveCount(0);
+    await expect(page.locator("main")).toBeEmpty();
+    for (const onglet of [page, guide, nouvelle]) {
+      expect(await onglet.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+    }
     expect(await context.cookies()).toHaveLength(0);
   } finally {
     await essai.fermer();

@@ -13,6 +13,7 @@ import { demarrerPreproduction } from "./serveur.mjs";
 import { mesurerTransactions } from "./simultaneite.mjs";
 import { trousseSimulee } from "./identites.mjs";
 import { remplacerServeur, verifierRecuperation, verifierRedemarrage } from "./verification-reprise.mjs";
+import { sansProprietaire, verifierInterruption } from "./verification-interruption.mjs";
 import { verifierProprietaire } from "./proprietaire.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
 
@@ -103,18 +104,20 @@ function ouvrirPool(database) {
 
 // Le processus neuf ne reçoit ni les sessions, ni la trousse du propriétaire.
 // La cible est contrôlée à nouveau avant toute reprise.
-export async function reprendreDansProcessus(database) {
+export async function reprendreDansProcessus(database, phase) {
   const pool = ouvrirPool(database);
   try {
     await verifierCible(pool, database);
     const db = adapter(pool, mesurerTransactions(() => assert.fail()));
-    await remplacerServeur(db, true);
+    if (phase === "pause") await remplacerServeur(db, true);
+    else if (phase === "confirmation") await sansProprietaire(db, true);
+    else throw new Error("Phase de reprise non prévue.");
   } finally {
     await pool.end({ timeout: 5 });
   }
 }
 
-async function remplacerProcessus(database) {
+async function remplacerProcessus(database, phase) {
   const noms = ["PGHOST", "PGHOSTADDR", "PGPORT", "PGUSER", "PGDATABASE", "PGSSLMODE",
     "MPP_ALLOW_EPHEMERAL_DATABASE", "MPP_ESSAI_HTTP", "GITHUB_ACTIONS", "GITHUB_REPOSITORY",
     "GITHUB_EVENT_NAME", "GITHUB_JOB", "GITHUB_REF", "GITHUB_WORKFLOW"];
@@ -123,7 +126,7 @@ async function remplacerProcessus(database) {
     env, execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"], timeout: 45000, windowsHide: true
   });
   const fin = once(enfant, "exit");
-  enfant.send({ database });
+  enfant.send({ database, phase });
   const [code] = await fin;
   assert.equal(code, 0, "Contrôle du redémarrage incomplet");
 }
@@ -159,7 +162,7 @@ export async function verifierPostgres(database, sqlFile) {
     await sqlFile("tests/preproduction/acces.sql", database);
     try {
       etape = "ouverture du serveur";
-      const trousse = trousseSimulee();
+      const trousse = trousseSimulee({ reserve: true });
       const essai = await demarrerPreproduction(async () => ({ db }), { trousse });
       try {
         etape = "contrôle du propriétaire et du compte joueur";
@@ -178,8 +181,13 @@ export async function verifierPostgres(database, sqlFile) {
         "select count(*)=0 as ferme from mpp_essai.sessions where not revoquee"))[0].ferme, true);
       console.info("[database] MPP-PROPRIETAIRE PASS toutes les sessions SQL révoquées");
       etape = "redémarrage dans un nouveau processus";
-      await verifierRedemarrage(db, trousse, () => remplacerProcessus(database));
+      await verifierRedemarrage(db, trousse, () => remplacerProcessus(database, "pause"));
       console.info("[database] MPP-REPRISE PASS nouveau processus, pause, arrêt et révocations conservées");
+      etape = "perte simultanée et interruption de la récupération";
+      await verifierInterruption(db, trousse, lancer => concurrenceSecours(pool, lancer),
+        () => remplacerProcessus(database, "confirmation"));
+      console.info("[database] MPP-COUPURE PASS réserve et reprise uniques, deux courses sur connexions bloquées");
+      console.info("[database] MPP-COUPURE PASS arrêt en confirmation, nouveau processus sans accès propriétaire");
       etape = "vérification des bénéficiaires et du planning";
       assert.equal((await pool.unsafe(bilan))[0].conforme, true);
     } finally {

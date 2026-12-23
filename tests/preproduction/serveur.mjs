@@ -181,17 +181,24 @@ export async function demarrerPreproduction(fabrique, {
     return ouverture;
   }
 
+  function declarerPerte(operation) {
+    return piloter(async () => {
+      await operation();
+      await direction?.revoquer();
+    });
+  }
+
   return {
     origine,
     joueur: canal(registre.joueur), coequipier: canal(registre.coequipier),
     officier: canal(registre.officier),
     connecterProprietaire: () => piloter(connecterProprietaire),
-    signalerPerte: () => piloter(async () => {
-      await registre.signalerPerte();
-      await direction?.revoquer();
-    }),
-    // La récupération ne crée pas de canal. Une connexion complète doit suivre.
+    signalerPerte: () => declarerPerte(registre.signalerPerte),
+    signalerDoublePerte: () => declarerPerte(registre.signalerDoublePerte),
+    // Aucune récupération ne crée de canal. Une connexion complète doit suivre.
     recupererProprietaire: () => piloter(registre.recupererProprietaire),
+    utiliserReserve: () => piloter(registre.utiliserReserve),
+    reprendreRecuperation: () => piloter(registre.reprendreRecuperation),
     synchroniser: registre.synchroniser, depart: registre.depart,
     suspendre: registre.suspendre, avancer: registre.avancer,
     async fermer() {

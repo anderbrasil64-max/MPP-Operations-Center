@@ -5,8 +5,8 @@ const ligne = async (tx, sql, valeurs) => (await tx.query(sql, valeurs)).rows[0]
 
 export async function inscrireBanc(tx, identites, etat) {
   const joueurs = etat.joueurs.map(({ jeu, bis, alias }) => ({ jeu, bis, alias }));
-  await tx.query("insert into mpp_continuite.banc(proprietaire,facteur,secours,guide,coupe,joueurs) " +
-    "values($1,$2,$3,$4,$5,$6::text::jsonb)", [...identites.installation(), etat.guide, etat.coupe, JSON.stringify(joueurs)]);
+  await tx.query("insert into mpp_continuite.banc(proprietaire,facteur,secours,reserve_hors_ligne,guide,coupe,joueurs) " +
+    "values($1,$2,$3,$4,$5,$6,$7::text::jsonb)", [...identites.installation(), etat.guide, etat.coupe, JSON.stringify(joueurs)]);
 }
 
 async function verrouiller(tx) {
@@ -18,7 +18,7 @@ async function verrouiller(tx) {
 export async function verifierConnexion(tx, verifier) {
   await verrouiller(tx);
   if (!await ligne(tx, "select singleton from mpp_continuite.banc " +
-      "where not perdu and proprietaire=$1 and facteur=$2", verifier())) throw refus(403);
+      "where etat='actif' and proprietaire=$1 and facteur=$2", verifier())) throw refus(403);
 }
 
 async function invalider(tx) {
@@ -28,28 +28,59 @@ async function invalider(tx) {
 }
 
 export function recuperation(executer, identites) {
+  async function perte(double) {
+    const verifier = identites.preparerPerte(double);
+    await executer(async tx => {
+      await verrouiller(tx);
+      const decision = await ligne(tx, "update mpp_continuite.banc " +
+        "set etat=case when $3::boolean then 'double_perte' else 'perte' end " +
+        "where proprietaire=$1 and facteur=$2 and (etat='actif' or (etat='perte' and $3)) " +
+        "returning singleton", [...verifier(), double]);
+      if (!decision) throw refus(403);
+      await invalider(tx);
+    });
+  }
+
+  async function terminer(confirmation) {
+    await executer(async tx => {
+      await verrouiller(tx);
+      const accord = await ligne(tx, "update mpp_continuite.banc set etat='actif' " +
+        "where etat='confirmation' and proprietaire=$1 and facteur=$2 and secours=$3 " +
+        "and reserve_hors_ligne is not distinct from $4::bytea " +
+        "and exists(select from mpp_essai.administration where active) returning singleton",
+      confirmation.verifier());
+      if (!accord) throw refus(403);
+      // Si ce second COMMIT échoue, l’état SQL reste fermé. Les nouveaux
+      // moyens chez le pilote permettent la même reprise avec preuves fraîches.
+      confirmation.adopter();
+    });
+  }
+
+  async function remplacer(double) {
+    const tentative = identites.preparerRecuperation(double);
+    await executer(async tx => {
+      await verrouiller(tx);
+      // Consommer l’ancien secours et invalider les sessions dans une seule
+      // transaction. Il n’existe aucun retour de confirmation vers perte.
+      const decision = await ligne(tx, "update mpp_continuite.banc set etat='confirmation'," +
+        "facteur=$3,secours=$4,reserve_hors_ligne=$5 where proprietaire=$1 " +
+        "and (reserve_hors_ligne is null)=($5::bytea is null) " +
+        "and ((etat='perte' and not $6::boolean and secours=$2) " +
+        "or (etat='double_perte' and $6 and reserve_hors_ligne=$2)) returning singleton",
+      [...tentative.verifier(), double]);
+      if (!decision) throw refus(403);
+      await invalider(tx);
+      tentative.deposer();
+    });
+    await terminer(tentative.confirmation);
+  }
+
   return {
-    async signalerPerte() {
-      const verifier = identites.preparerPerte();
-      await executer(async tx => {
-        await verrouiller(tx);
-        const perte = await ligne(tx, "update mpp_continuite.banc set perdu=true " +
-          "where not perdu and proprietaire=$1 and facteur=$2 returning singleton", verifier());
-        if (!perte) throw refus(403);
-        await invalider(tx);
-      });
-    },
-    async recupererProprietaire() {
-      const tentative = identites.preparerRecuperation();
-      await executer(async tx => {
-        await verrouiller(tx);
-        const reprise = await ligne(tx, "update mpp_continuite.banc set perdu=false,facteur=$3,secours=$4 " +
-          "where perdu and proprietaire=$1 and secours=$2 returning singleton", tentative.verifier());
-        if (!reprise) throw refus(403);
-        await invalider(tx);
-      });
-      tentative.adopter();
-    }
+    signalerPerte: () => perte(false),
+    signalerDoublePerte: () => perte(true),
+    recupererProprietaire: () => remplacer(false),
+    utiliserReserve: () => remplacer(true),
+    reprendreRecuperation: () => terminer(identites.preparerReprise())
   };
 }
 
