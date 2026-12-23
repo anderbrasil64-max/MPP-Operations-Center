@@ -316,3 +316,27 @@ export function creerControle(config: Configuration) {
     }
   };
 }
+
+// La passerelle peut retirer /functions/v1 et changer l'origine interne.
+// Seule la configuration fournit l'origine publique, y compris pour le retour.
+export function creerPointEntree(config: Configuration) {
+  const traiter = creerControle(config);
+  return (req: Request) => {
+    if (
+      req.method !== "GET" || req.body ||
+      !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config.origine)
+    ) {
+      return traiter(req);
+    }
+    const url = new URL(req.url);
+    const chemin = url.pathname.startsWith("/" + nomFonction + "/")
+      ? "/functions/v1" + url.pathname
+      : url.pathname;
+    const headers = new Headers();
+    const cookieRecu = req.headers.get("cookie");
+    if (cookieRecu) headers.set("cookie", cookieRecu);
+    return traiter(
+      new Request(config.origine + chemin + url.search + url.hash, { headers }),
+    );
+  };
+}

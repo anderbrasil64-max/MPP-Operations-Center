@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { controleClan } from "../preproduction/wargaming/clan.ts";
 import {
   creerControle,
+  creerPointEntree,
   nomFonction,
 } from "../preproduction/wargaming/controle.ts";
 
@@ -46,6 +47,40 @@ test("Clan simulé – seul le numéro de clan du compte signé est recevable", 
   );
 });
 const racine = origine + "/functions/v1/" + nomFonction + "/";
+test("Passerelle – le retour reste sur l’origine configurée, jamais sur celle des en-têtes", async () => {
+  const service = creerPointEntree({ origine, ouverture: Date.now() });
+  const interne = "http://interne.invalid/" + nomFonction + "/";
+  for (const prefixe of [interne, racine]) {
+    const rep = await service(
+      new Request(prefixe + "depart", {
+        headers: {
+          "X-Forwarded-Host": "autre.invalid",
+          "X-Forwarded-Proto": "http",
+        },
+      }),
+    );
+    assert.equal(rep.status, 303);
+    const url = new URL(rep.headers.get("location"));
+    const retour = new URL(url.searchParams.get("openid.return_to"));
+    assert.equal(retour.origin + retour.pathname, racine + "retour");
+    const annulation = await service(
+      new Request(prefixe + "retour" + retour.search + "&openid.mode=cancel", {
+        headers: { cookie: rep.headers.get("set-cookie").split(";")[0] },
+      }),
+    );
+    assert.equal(annulation.headers.get("location"), racine + "refus/reponse");
+  }
+  assert.equal(
+    (await service(new Request(interne + "depart", { method: "POST" }))).status,
+    400,
+  );
+  assert.equal(
+    (await service(new Request("http://interne.invalid/autre/depart"))).status,
+    400,
+  );
+  const eteint = creerPointEntree({ origine: "", ouverture: Date.now() });
+  assert.equal((await eteint(new Request(interne + "depart"))).status, 410);
+});
 const ns = "http://specs.openid.net/auth/2.0";
 const op = "https://eu.wargaming.net/id/openid/";
 const type = "application/xrds+xml";
