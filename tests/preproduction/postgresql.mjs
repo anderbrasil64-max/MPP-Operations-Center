@@ -17,6 +17,7 @@ import { sansProprietaire, verifierInterruption } from "./verification-interrupt
 import { verifierProprietaire } from "./proprietaire.mjs";
 import { verifierRepetition } from "./repetition.mjs";
 import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mjs";
+import { verifierIdentite } from "../socle/identite-privee.mjs";
 import { verifierDirectionHttp } from "../socle/direction.mjs";
 import { verifierConcurrence } from "../socle/concurrence.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
@@ -76,13 +77,15 @@ select (select count(*)=3 from mpp_essai.profils)
        from mpp_essai.disponibilites d join mpp_essai.jeux j on j.sujet=d.jeu
        where d.etat='prevue' and d.competition is not null) as conforme`;
 
-async function concurrenceSecours(pool, lancer) {
+async function concurrenceSecours(pool, lancer, identite = false) {
   let decisions;
   try {
     await pool.begin(async sql => {
       // Tenir le verrou jusqu’à ce que deux transactions distinctes attendent
       // sur la même ligne. Le second demandeur devra relire l’état validé.
-      await sql.unsafe("select singleton from mpp_continuite.banc for update");
+      await sql.unsafe(identite
+        ? "select unique_ligne from mpp_socle.proprietaire for update"
+        : "select singleton from mpp_continuite.banc for update");
       decisions = lancer();
       for (let i = 0; i < 160; i++) {
         await sql.unsafe("select pg_stat_clear_snapshot()");
@@ -146,7 +149,7 @@ async function verifierCible(pool, database) {
   assert.ok(etat.conforme);
 }
 
-export async function verifierPostgres(database, sqlFile, { repetition = false } = {}) {
+export async function verifierPostgres(database, sqlFile, { repetition = false, identite = false } = {}) {
   const pool = ouvrirPool(database);
   const controle = mesurerTransactions(async (attente, titulaire) => {
     const [resultat] = await pool.unsafe(
@@ -218,6 +221,13 @@ export async function verifierPostgres(database, sqlFile, { repetition = false }
       etape = "annulation puis remise à zéro sur base jetable";
       await reinitialiser(db);
       console.info("[database] MPP-SOCLE PASS annulation vérifiée, 31 tables vidées et 10 séquences réinitialisées");
+      if (identite) {
+        etape = "rattachement privé, second facteur et révocation du fournisseur fictif";
+        await verifierIdentite(db, chemin => sqlFile(chemin, database),
+          lancer => concurrenceSecours(pool, lancer, true));
+        console.info("[database] MPP-IDENTITE PASS adresse réservée, second facteur, preuve unique sur deux connexions et révocation");
+        return;
+      }
       etape = "premier administrateur indépendant et réouverture";
       const trousse = trousseSimulee({ reserve: true });
       const direction = await enroler(db, trousse);

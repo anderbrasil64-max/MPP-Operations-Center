@@ -18,6 +18,9 @@ begin
   end if;
   if to_regnamespace('mpp_socle') is not null then
     perform mpp_maintenance.integrite();
+    if to_regprocedure('mpp_socle.session_confirmee(bytea)') is not null then
+      revoke execute on function mpp_socle.session_confirmee(bytea) from mpp_serveur_essai;
+    end if;
     if (select count(*) from cron.job where command='select 1')<>5
        or exists(select from public.joueurs) or exists(select from mpp_continuite.banc)
        or not exists(select from mpp_socle.continuite)

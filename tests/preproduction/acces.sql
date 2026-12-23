@@ -50,6 +50,16 @@ grant update on mpp_essai.horloge, mpp_essai.profils, mpp_essai.jeux, mpp_essai.
 grant update (unique_ligne) on mpp_essai.administration to mpp_serveur_essai;
 grant update (revoquee) on mpp_essai.sessions to mpp_serveur_essai;
 
+do $autoriser_controle$
+begin
+  if to_regnamespace('mpp_socle') is not null then
+    if to_regprocedure('mpp_socle.session_confirmee(bytea)') is not null then
+      grant execute on function mpp_socle.session_confirmee(bytea) to mpp_serveur_essai;
+    end if;
+  end if;
+end;
+$autoriser_controle$;
+
 do $politiques$
 declare
   t regclass;

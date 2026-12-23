@@ -46,3 +46,11 @@ export async function verifierRepetitionHttp(database, sqlFile) {
   const { verifierPostgres } = await import("../../tests/preproduction/postgresql.mjs");
   await verifierPostgres(database, sqlFile, { repetition: true });
 }
+
+// Les doubles du fournisseur d’identité ne sont installés que dans leur
+// propre base jetable, après retrait du rôle HTTP de la répétition.
+export async function verifierIdentiteHttp(database, sqlFile) {
+  cibleHttp(database, process.env);
+  const { verifierPostgres } = await import("../../tests/preproduction/postgresql.mjs");
+  await verifierPostgres(database, sqlFile, { repetition: true, identite: true });
+}

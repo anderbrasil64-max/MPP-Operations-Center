@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { generateCutoverSeed } from "./generate-cutover-seed.mjs";
 import { verifierMaintenance } from "./lib/maintenance-tests.mjs";
 import { verifierComptes, verifierMultijoueur } from "./lib/account-tests.mjs";
-import { modeHttp, verifierChaineHttp, verifierRepetitionHttp } from "./lib/essai-http.mjs";
+import { modeHttp, verifierChaineHttp, verifierRepetitionHttp, verifierIdentiteHttp } from "./lib/essai-http.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const managedRoles = Object.freeze(["anon", "authenticated", "service_role"]);
@@ -756,7 +756,7 @@ export async function runDatabaseTests() {
     // Une base reconstituée indépendante par banc. La démo HTTP est
     // réservée à la branche de test ou à un essai local explicite.
     const bancs = [verifierComptes, verifierMultijoueur];
-    if (modeHttp(process.env)) bancs.push(verifierChaineHttp, verifierRepetitionHttp);
+    if (modeHttp(process.env)) bancs.push(verifierChaineHttp, verifierRepetitionHttp, verifierIdentiteHttp);
     for (const verifier of bancs) {
       await withEphemeralDatabase(target, "comptes", async (databaseName) => {
         for (const phase of databaseExecutionOrder) {
