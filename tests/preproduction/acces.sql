@@ -7,9 +7,11 @@ begin
   if current_database() !~ '^mpp_comptes_[0-9]+_[a-f0-9]{10}$'
      or current_user <> 'postgres' or session_user <> current_user
      or to_regnamespace('supabase_migrations') is not null
-     or to_regnamespace('cron') is not null or to_regnamespace('net') is not null
+     or exists(select from pg_extension where extname in ('pg_cron','pg_net'))
      or not exists(select from app_private.release_state where release_name='alpha_0_13_0' and phase=6)
-     or not exists(select from public.joueurs where pseudo='Fixture Player')
+     or (to_regnamespace('mpp_socle') is null and
+         (to_regnamespace('cron') is not null or to_regnamespace('net') is not null
+          or not exists(select from public.joueurs where pseudo='Fixture Player')))
      or (select count(*) from pg_tables where schemaname in ('public','app_private'))<>13
      or (select count(*) from pg_tables where schemaname='mpp_essai')<>17
      or exists(select from mpp_essai.profils)
@@ -18,6 +20,13 @@ begin
      or exists(select from pg_class where relnamespace='mpp_essai'::regnamespace
                and relkind='r' and not (relrowsecurity and relforcerowsecurity)) then
     raise exception 'Base de simulation privée attendue';
+  end if;
+  if to_regnamespace('mpp_socle') is not null then
+    perform mpp_maintenance.integrite();
+    if (select count(*) from cron.job where command='select 1')<>5
+       or exists(select from public.joueurs) or exists(select from mpp_continuite.banc)
+       or not exists(select from mpp_socle.continuite)
+    then raise exception 'Socle de répétition attendu'; end if;
   end if;
 end;
 $controle$;

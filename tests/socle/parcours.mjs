@@ -147,7 +147,7 @@ export async function reinitialiser(db) {
   await verifierFermee(db);
 }
 
-const reserver = (tx, paire) => tx.query("select mpp_socle.reserver_proprietaire($1,$2)", paire);
+const reserver = (tx, paire) => tx.query("select mpp_socle.reserver_proprietaire($1,$2,$3,$4)", paire);
 export async function creerDefi(db, expire = false) {
   const defi = hacher(randomBytes(32));
   await db.query(`insert into mpp_socle.defis(empreinte,revision,debut,fin)
@@ -173,14 +173,14 @@ export async function verifierDirection(db, session) {
     and expire_a<=clock_timestamp()+interval '15 minutes') from mpp_essai.sessions where not revoquee`);
 }
 
-export async function enroler(db) {
-  const identites = identitesSimulees();
-  const paire = identites.installation().slice(0, 2);
+export async function enroler(db, trousse) {
+  const identites = identitesSimulees({ trousse });
+  const paire = identites.installation();
   const confirmation = () => identites.preparerProprietaire();
   await refus(() => reserver(db, paire), "42501");
-  await refus(() => intervention(db, tx => reserver(tx, [paire[0], paire[0]])), "23514");
+  await refus(() => intervention(db, tx => reserver(tx, [paire[0], paire[0], ...paire.slice(2)])), "23514");
   await intervention(db, tx => reserver(tx, paire));
-  await refus(() => intervention(db, tx => reserver(tx, identitesSimulees().installation().slice(0, 2))), "23505");
+  await refus(() => intervention(db, tx => reserver(tx, identitesSimulees().installation())), "23505");
   await refus(() => db.query(ouvrir), "P6210");
   const expire = await intervention(db, tx => creerDefi(tx, true));
   const defi = await intervention(db, tx => creerDefi(tx));
@@ -217,7 +217,7 @@ export async function reprendreFerme(db, { session, confirmation }, enAttente) {
   return { session: nouveau, confirmation };
 }
 
-export async function rouvrir(db, { session, confirmation }) {
+export async function rouvrir(db, { session, confirmation }, { inscriptionHttp = false } = {}) {
   // La levée manuelle ne doit pas annuler une fermeture automatique en cours.
   const { reference } = await ligne(db, "select mpp_maintenance.piloter('debut_maj') as reference");
   await db.query(ouvrir);
@@ -234,6 +234,8 @@ export async function rouvrir(db, { session, confirmation }) {
   await refus(() => db.query("select mpp_essai.droits($1)", [session]), "P7101");
   await refus(() => db.query("update mpp_essai.sessions set revoquee=false where revoquee"), "42501");
   await verifierDirection(db, nouveau);
+  // Variante avec inscription depuis l'onglet du joueur après redémarrage.
+  if (inscriptionHttp) return;
   const { id } = await ligne(db, `insert into mpp_essai.preuves(nature,sujet,grade_wot)
     values('compte',gen_random_uuid(),3) returning id`);
   const { demande } = await ligne(db, "select mpp_essai.inscrire($1) as demande", [id]);

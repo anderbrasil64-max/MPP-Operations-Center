@@ -305,11 +305,12 @@ async function bilan(db) {
   for (const [controle, conforme] of Object.entries(resultat)) assert.equal(conforme, true, controle);
 }
 
-export async function verifierRepetition(db, { controle, observer = async () => {}, confirmer = vue } = {}) {
+export async function verifierRepetition(db, {
+  controle, observer = async () => {}, confirmer = vue, socle, trousse = trousseSimulee({ reserve: true })
+} = {}) {
   const base = conserverBase(db);
-  const trousse = trousseSimulee({ reserve: true });
   const { fabrique, couper } = avecCoupure(base);
-  const debut = await demarrerPreproduction(fabrique, { repetition: true, trousse });
+  const debut = await demarrerPreproduction(fabrique, { repetition: true, trousse, socle });
   try {
     const admin = await debut.connecterProprietaire();
     await constituerClan(debut, admin);
@@ -320,7 +321,7 @@ export async function verifierRepetition(db, { controle, observer = async () => 
     await observer("pause", debut, admin);
   } finally { await debut.fermer(); }
 
-  const reprise = { repetition: true, reprise: true, trousse };
+  const reprise = { repetition: true, reprise: true, trousse, socle };
   await assert.rejects(demarrerPreproduction(base, reprise), { status: 409 });
   await assert.rejects(demarrerPreproduction(base, { ...reprise, repetition: false, leverPause: true }), interdit);
   const retour = await demarrerPreproduction(base, { ...reprise, leverPause: true });

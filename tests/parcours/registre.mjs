@@ -408,9 +408,9 @@ async function actionOfficier(tx, groupe, m, cle) {
 
 export async function creerRegistre({
   avecAdministration = false, preproduction = false, fabrique = baseIntegree,
-  identites = identitesSimulees(), reprise = false, leverPause = false, repetition = false
+  identites = identitesSimulees(), reprise = false, leverPause = false, repetition = false, socle
 } = {}) {
-  if (typeof repetition !== "boolean" || (repetition && !preproduction)) throw rejet(403);
+  if (typeof repetition !== "boolean" || (repetition && !preproduction) || (socle && !repetition)) throw rejet(403);
   const { db, retirer } = preproduction ? await fabrique() : { db: await baseJetable() };
   // Les identités fictives sont définies ici. Les fenêtres partagent le planning
   // et la file de demandes, jamais les preuves, droits ni sessions d’un joueur.
@@ -433,11 +433,15 @@ export async function creerRegistre({
   try {
     etat.chef = await db.transaction(async tx => {
       if (reprise === true) {
-        const profil = await restaurerBanc(tx, leverPause === true, etat, candidats, identites);
+        const profil = await restaurerBanc(tx, leverPause === true, etat, candidats, identites, socle);
         // Un profil nul passé à ouvrir créerait une session technique.
         if (repetition) return null;
         if (!profil) throw rejet(403);
         return ouvrir(tx, profil);
+      }
+      if (socle) {
+        etat.joueurs = candidats(await socle.initialiser(tx));
+        return null;
       }
       // Un registre déjà peuplé doit passer par la reprise, même si sa ligne
       // d’ancrage manque. Ne jamais y installer un autre propriétaire.
@@ -499,6 +503,7 @@ export async function creerRegistre({
     try {
       const verifier = identites.preparerProprietaire();
       const cle = await executer(async tx => {
+        if (socle) return socle.connecter(tx, verifier);
         await verifierConnexion(tx, verifier);
         await tx.query("update mpp_essai.sessions set revoquee=true where technique and not revoquee");
         return ouvrir(tx, null);
@@ -595,6 +600,7 @@ export async function creerRegistre({
       const { id } = await ligne(tx, "select mpp_essai.creer_competition($1,'Coupe alpine'," +
         "array[instant+interval '1 hour',instant+interval '168 hours',instant+interval '169 hours'," +
         "instant+interval '192 hours']) id from mpp_essai.horloge", joueur.cle);
+      if (socle) return id;
       if (!await ligne(tx, "update mpp_continuite.banc set coupe=$1 " +
           "where repetition and coupe is null returning singleton", id)) throw rejet(409);
       return id;
@@ -615,7 +621,7 @@ export async function creerRegistre({
       { joueur: onglet("cle", 0), coequipier: onglet("cle", 1), officier: onglet("chef") }),
     ...(administration ? { administration } : {}),
     ...(avecAdministration === "sur-demande"
-      ? { connecterProprietaire, ...recuperation(executer, identites) } : {}),
+      ? { connecterProprietaire, ...recuperation(executer, identites, Boolean(socle)) } : {}),
     // Commandes du banc uniquement. Aucun message navigateur ne pilote l'horloge.
     depart: (doublon = false, indice = 0) => pourJoueur(indice, async (tx, copie) => {
       const p = await compte(tx, copie.profil);
@@ -643,7 +649,7 @@ export async function creerRegistre({
     }),
     suspendre: (indice = 0) => pourJoueur(indice, async (tx, copie) => {
       // La commande du terminal demande aussi les deux validations.
-      if (!avecAdministration) throw rejet(403);
+      if (!avecAdministration || socle) throw rejet(403);
       await verifierConnexion(tx, identites.preparerProprietaire());
       const admin = await ouvrir(tx, null);
       await ligne(tx, "select mpp_essai.suspendre($1,$2)", admin, copie.profil);

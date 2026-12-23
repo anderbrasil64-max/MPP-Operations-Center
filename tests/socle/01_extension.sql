@@ -37,8 +37,17 @@ create table mpp_socle.proprietaire (
   unique_ligne boolean primary key default true check (unique_ligne),
   titulaire bytea not null check(octet_length(titulaire)=32),
   facteur bytea not null check(octet_length(facteur)=32 and facteur<>titulaire),
+  secours bytea not null check(octet_length(secours)=32 and secours not in (titulaire,facteur)),
+  reserve_hors_ligne bytea check(octet_length(reserve_hors_ligne)=32
+    and reserve_hors_ligne not in (titulaire,facteur,secours)),
+  etat text not null default 'actif' check(etat in ('actif','perte','double_perte','confirmation')),
   confirme_le timestamptz check(isfinite(confirme_le))
 );
+-- Liaison privée avec le protocole de récupération. La vue ne contient ni
+-- données du clan ni profil joueur. Les écritures restent soumises au verrou.
+create view mpp_socle.continuite with (security_invoker=true) as
+  select unique_ligne as singleton,titulaire as proprietaire,facteur,secours,reserve_hors_ligne,etat
+  from mpp_socle.proprietaire where confirme_le is not null with local check option;
 create table mpp_socle.defis (
   empreinte bytea primary key check(octet_length(empreinte)=32),
   unique_ligne boolean not null default true references mpp_socle.proprietaire,
@@ -84,7 +93,7 @@ create index remises_a_traiter on mpp_socle.remises(disponible_le) where statut=
 
 -- Désactiver l'ancien moyen d'entrée avant tout enrôlement privé.
 update mpp_essai.administration set active=false;
-create function mpp_socle.reserver_proprietaire(p_titulaire bytea,p_facteur bytea)
+create function mpp_socle.reserver_proprietaire(p_titulaire bytea,p_facteur bytea,p_secours bytea,p_reserve bytea)
 returns void language plpgsql security invoker set search_path='' as $f$
 begin
   if session_user<>'postgres' or current_user<>session_user
@@ -94,7 +103,8 @@ begin
     or exists(select from mpp_essai.sessions) or exists(select from mpp_continuite.banc)
     or not exists(select from mpp_essai.administration where not active)
   then raise exception 'Enrôlement privé indisponible' using errcode='42501'; end if;
-  insert into mpp_socle.proprietaire(titulaire,facteur) values(p_titulaire,p_facteur);
+  insert into mpp_socle.proprietaire(titulaire,facteur,secours,reserve_hors_ligne)
+    values(p_titulaire,p_facteur,p_secours,p_reserve);
 end;
 $f$;
 
@@ -107,7 +117,7 @@ declare
   a mpp_essai.administration%rowtype;
 begin
   select * into p from mpp_socle.proprietaire
-    where titulaire=p_titulaire and facteur=p_facteur for update;
+    where titulaire=p_titulaire and facteur=p_facteur and etat='actif' for update;
   if not found or p_session is null or octet_length(p_session)<>32
      or p_session in (p_titulaire,p_facteur,p_defi)
   then raise exception 'Accès privé refusé' using errcode='42501'; end if;
@@ -135,13 +145,14 @@ begin
   if tg_op='UPDATE' and old.revoquee and not new.revoquee then
     raise exception 'Révocation définitive' using errcode='42501';
   end if;
-  if new.technique and (tg_op='INSERT' or new.empreinte is distinct from old.empreinte
+  if not new.technique then return new; end if;
+  if (tg_op='INSERT' or new.empreinte is distinct from old.empreinte
       or not old.technique or new.revision<>old.revision or new.expire_a>old.expire_a)
     and not exists(
     select from mpp_socle.defis d join mpp_socle.proprietaire p using(unique_ligne)
       cross join mpp_essai.administration a
       where d.session_emise=new.empreinte and d.consomme_par=pg_current_xact_id_if_assigned()
-        and p.confirme_le is not null and a.active and a.revision=new.revision
+        and p.confirme_le is not null and p.etat='actif' and a.active and a.revision=new.revision
         and new.expire_a<=clock_timestamp()+interval '15 minutes'
   ) then raise exception 'Défi privé requis' using errcode='42501'; end if;
   return new;
@@ -256,7 +267,7 @@ begin
   if (old.manuelle or old.operation is not null) and not new.manuelle and new.operation is null then
     perform mpp_socle.verifier_files();
     if not exists(select from mpp_socle.proprietaire p
-        join mpp_essai.administration a using(unique_ligne) where confirme_le is not null and a.active)
+        join mpp_essai.administration a using(unique_ligne) where confirme_le is not null and p.etat='actif' and a.active)
     then raise exception 'Premier accès privé non confirmé' using errcode='P6210'; end if;
   end if;
   return new;

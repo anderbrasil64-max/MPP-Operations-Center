@@ -1,6 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
-import { baseIntegree } from "../preproduction/base.mjs";
+import { baseIntegree, fichier } from "../preproduction/base.mjs";
+import { trousseSimulee } from "../preproduction/identites.mjs";
+import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mjs";
+import { verifierDirectionHttp } from "../socle/direction.mjs";
 import { verifierRepetition } from "../preproduction/repetition.mjs";
 
 test.use({ trace: "off", video: "off", screenshot: "off", serviceWorkers: "block" });
@@ -18,7 +21,13 @@ async function verifierPage(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-test("répétition du clan · sessions cloisonnées et reconfirmation au clavier après reprise", async ({ context }) => {
+for (const socle of [false, true]) {
+  const etape = socle ? "socle privé après remise à zéro" : "répétition du clan";
+  test(etape + " · sessions cloisonnées et reconfirmation au clavier après reprise",
+    async ({ context }) => verifierParcours(context, socle));
+}
+
+async function verifierParcours(context, socle) {
   test.setTimeout(120000);
   const { db, retirer } = await baseIntegree();
   const onglets = new Map();
@@ -91,8 +100,19 @@ test("répétition du clan · sessions cloisonnées et reconfirmation au clavier
     await verifierPage(page);
   }
   try {
-    await verifierRepetition(db, { observer, confirmer });
+    if (!socle) {
+      try { await verifierRepetition(db, { observer, confirmer }); } finally { await retirer(); }
+      return;
+    }
+    const charger = chemin => fichier(db, chemin);
+    const trousse = trousseSimulee({ reserve: true });
+    try { await verifierRepetition(db); } finally { await retirer(); }
+    await installer(db, charger);
+    await reinitialiser(db);
+    const proprietaire = await enroler(db, trousse);
+    await rouvrir(db, proprietaire, { inscriptionHttp: true });
+    await verifierDirectionHttp(db, charger, trousse, { observer, confirmer });
   } finally {
-    try { await retirer(); } finally { await db.close(); }
+    await db.close();
   }
-});
+}

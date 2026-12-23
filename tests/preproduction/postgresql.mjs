@@ -17,6 +17,7 @@ import { sansProprietaire, verifierInterruption } from "./verification-interrupt
 import { verifierProprietaire } from "./proprietaire.mjs";
 import { verifierRepetition } from "./repetition.mjs";
 import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mjs";
+import { verifierDirectionHttp } from "../socle/direction.mjs";
 import { verifierConcurrence } from "../socle/concurrence.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
 
@@ -218,12 +219,18 @@ export async function verifierPostgres(database, sqlFile, { repetition = false }
       await reinitialiser(db);
       console.info("[database] MPP-SOCLE PASS annulation vérifiée, 31 tables vidées et 10 séquences réinitialisées");
       etape = "premier administrateur indépendant et réouverture";
-      const direction = await enroler(db);
-      await rouvrir(db, direction);
-      console.info("[database] MPP-SOCLE PASS propriétaire privé, officier distinct et reprise sélective");
+      const trousse = trousseSimulee({ reserve: true });
+      const direction = await enroler(db, trousse);
+      await rouvrir(db, direction, { inscriptionHttp: true });
+      console.info("[database] MPP-SOCLE PASS propriétaire privé et reprise sélective");
       etape = "fermeture concurrente et double confirmation du même défi";
       await verifierConcurrence(pool, db, direction);
       console.info("[database] MPP-SOCLE PASS fermeture bloquée, intervention isolée et défi unique sur deux connexions");
+      etape = "passage du propriétaire à la couche HTTP limitée";
+      await db.query("select mpp_maintenance.piloter('ouvrir')");
+      await verifierDirectionHttp(db, chemin => sqlFile(chemin, database), trousse, { controle });
+      console.info("[database] MPP-DIRECTION PASS défi, officier distinct, six profils et décision unique après remise à zéro");
+      console.info("[database] MPP-DIRECTION PASS perte simple et double, coupure, reprise et révocation, rôle retiré");
     }
   } catch (e) {
     // Seuls le nom fixe de l’étape et un éventuel SQLSTATE sont journalisés.

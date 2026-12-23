@@ -10,10 +10,13 @@ export async function inscrireBanc(tx, identites, etat) {
   [...identites.installation(), etat.guide, etat.coupe, JSON.stringify(joueurs), etat.repetition]);
 }
 
-async function verrouiller(tx) {
+// Seuls les pilotes Node choisissent entre ces deux sources privées.
+const source = socle => socle ? "mpp_socle.continuite" : "mpp_continuite.banc";
+
+async function verrouiller(tx, socle) {
   const h = await ligne(tx, "select pause from mpp_essai.horloge for share");
   if (h.pause) throw refus(409);
-  if (!await ligne(tx, "select singleton from mpp_continuite.banc for update")) throw refus(403);
+  if (!await ligne(tx, "select singleton from " + source(socle) + " for update")) throw refus(403);
 }
 
 export async function verifierConnexion(tx, verifier) {
@@ -28,12 +31,12 @@ async function invalider(tx) {
   if (!actif) throw refus(403);
 }
 
-export function recuperation(executer, identites) {
+export function recuperation(executer, identites, socle = false) {
   async function perte(double) {
     const verifier = identites.preparerPerte(double);
     await executer(async tx => {
-      await verrouiller(tx);
-      const decision = await ligne(tx, "update mpp_continuite.banc " +
+      await verrouiller(tx, socle);
+      const decision = await ligne(tx, "update " + source(socle) + " " +
         "set etat=case when $3::boolean then 'double_perte' else 'perte' end " +
         "where proprietaire=$1 and facteur=$2 and (etat='actif' or (etat='perte' and $3)) " +
         "returning singleton", [...verifier(), double]);
@@ -44,8 +47,8 @@ export function recuperation(executer, identites) {
 
   async function terminer(confirmation) {
     await executer(async tx => {
-      await verrouiller(tx);
-      const accord = await ligne(tx, "update mpp_continuite.banc set etat='actif' " +
+      await verrouiller(tx, socle);
+      const accord = await ligne(tx, "update " + source(socle) + " set etat='actif' " +
         "where etat='confirmation' and proprietaire=$1 and facteur=$2 and secours=$3 " +
         "and reserve_hors_ligne is not distinct from $4::bytea " +
         "and exists(select from mpp_essai.administration where active) returning singleton",
@@ -60,10 +63,10 @@ export function recuperation(executer, identites) {
   async function remplacer(double) {
     const tentative = identites.preparerRecuperation(double);
     await executer(async tx => {
-      await verrouiller(tx);
+      await verrouiller(tx, socle);
       // Consommer l’ancien secours et invalider les sessions dans une seule
       // transaction. Il n’existe aucun retour de confirmation vers perte.
-      const decision = await ligne(tx, "update mpp_continuite.banc set etat='confirmation'," +
+      const decision = await ligne(tx, "update " + source(socle) + " set etat='confirmation'," +
         "facteur=$3,secours=$4,reserve_hors_ligne=$5 where proprietaire=$1 " +
         "and (reserve_hors_ligne is null)=($5::bytea is null) " +
         "and ((etat='perte' and not $6::boolean and secours=$2) " +
@@ -88,10 +91,12 @@ export function recuperation(executer, identites) {
 // Une seule instance du serveur exploite cette base jetable. Au démarrage,
 // écarter toutes les anciennes sessions, y compris si la liste des retraits
 // en mémoire a disparu. Le serveur ne se met à écouter qu’après COMMIT.
-export async function restaurerBanc(tx, leverPause, etat, candidat, identites) {
+export async function restaurerBanc(tx, leverPause, etat, candidat, identites, socle) {
   const h = await ligne(tx, "select pause from mpp_essai.horloge for update");
   if (h.pause && !leverPause) throw refus(409);
-  const ancrage = await ligne(tx, "select guide,coupe,joueurs,repetition from mpp_continuite.banc for update");
+  const ancrage = socle
+    ? await socle.restaurer(tx)
+    : await ligne(tx, "select guide,coupe,joueurs,repetition from mpp_continuite.banc for update");
   if (!ancrage || ancrage.repetition !== etat.repetition) throw refus(403);
   if (h.pause) await tx.query("select mpp_essai.avancer(instant,false) from mpp_essai.horloge");
   await tx.query("update mpp_essai.sessions set revoquee=true where not revoquee");

@@ -69,11 +69,11 @@ async function servir(req, res, origine, sessions) {
 }
 
 export async function demarrerPreproduction(fabrique, {
-  maintenant = () => performance.now(), simuler, trousse, reprise = false, leverPause = false, repetition = false
+  maintenant = () => performance.now(), simuler, trousse, reprise = false, leverPause = false, repetition = false, socle
 } = {}) {
   const identites = identitesSimulees({ maintenant, simuler, trousse });
   const registre = await creerRegistre({
-    avecAdministration: "sur-demande", preproduction: true, fabrique, identites, reprise, leverPause, repetition
+    avecAdministration: "sur-demande", preproduction: true, fabrique, identites, reprise, leverPause, repetition, socle
   });
   const sessions = new Map();
   let origine;
