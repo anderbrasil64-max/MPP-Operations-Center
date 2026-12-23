@@ -47,7 +47,13 @@ try {
     await administration.getByRole("heading", { name: "Session fermée" }).waitFor();
     const autre = await ouvrirAdministration();
     await autre.getByRole("heading", { name: "Délais et rappels" }).waitFor();
-    console.info("Quatre onglets vérifiés, fermeture et nouvelle double confirmation simulée réussies.");
+    await essai.signalerPerte();
+    await autre.getByRole("button", { name: "Actualiser" }).click();
+    await autre.getByRole("alert").filter({ hasText: "Session de simulation terminée." }).waitFor();
+    await essai.recupererProprietaire();
+    const restauree = await ouvrirAdministration();
+    await restauree.getByRole("heading", { name: "Délais et rappels" }).waitFor();
+    console.info("Quatre onglets, perte, récupération et nouvelle connexion privée vérifiés.");
   } else await interagir(pages, ouvrirAdministration);
 } finally {
   terminal?.close();
@@ -57,6 +63,7 @@ try {
 async function interagir(pages, ouvrirAdministration) {
   console.info("1 · Alpin    2 · Guide    3 · Administration privée    4 · Aurore");
   console.info("Tape 3 pour simuler la double vérification du propriétaire. Tape admin pour rouvrir une session privée.");
+  console.info("Tape perte pour simuler la perte du facteur, puis secours pour le remplacer. Aucune saisie de code réel.");
   console.info("Actualise les onglets après chaque décision. Pour le second joueur, tape aurore rang 3, aurore depart ou aurore suspendre.");
   console.info("Tape rang 3 avant la première demande pour simuler un officier du personnel. Après validation, rang 9 simule une rétrogradation.");
   console.info("Après validation du secondaire, tape depart. Puis +12 pour avancer de 12 h, pause ou reprise.");
@@ -68,6 +75,15 @@ async function interagir(pages, ouvrirAdministration) {
     const cible = texte.startsWith("aurore ") ? 1 : 0;
     const ordre = cible ? texte.slice(7).trim() : texte;
     try {
+      if (texte === "perte") {
+        await essai.signalerPerte();
+        if (pages[2] && !pages[2].isClosed()) await pages[2].close();
+        return console.info("Facteur déclaré perdu. L’accès privé est coupé. Tape secours pour le récupérer.");
+      }
+      if (texte === "secours") {
+        await essai.recupererProprietaire();
+        return console.info("Secours simulé utilisé et remplacé. Tape admin pour une nouvelle connexion.");
+      }
       if (texte === "admin" || (texte === "3" && (!pages[2] || pages[2].isClosed()))) {
         await (await ouvrirAdministration()).bringToFront();
         return;
@@ -82,7 +98,7 @@ async function interagir(pages, ouvrirAdministration) {
         await essai.avancer(0, ordre === "pause");
         pause = ordre === "pause";
       } else if (/^\+\d{1,3}$/.test(ordre)) await essai.avancer(Number(ordre), pause);
-      else return console.info("Commandes disponibles · 1 à 4, admin, rang 1 à 11, depart, doublon, suspendre, +12, pause, reprise.");
+      else return console.info("Commandes disponibles · 1 à 4, admin, perte, secours, rang 1 à 11, depart, doublon, suspendre, +12, pause, reprise.");
       console.info("Commande traitée. Actualise les onglets.");
     } catch {
       console.info("Commande refusée. Vérifie l’étape du parcours et la durée.");

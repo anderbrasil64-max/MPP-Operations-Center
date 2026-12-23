@@ -84,6 +84,7 @@ export async function reconstruirePhaseSix(db) {
 export async function chargerModele(db) {
   assert.equal(fichiersModele.length, 5);
   for (const chemin of fichiersModele) await fichier(db, chemin);
+  await fichier(db, "tests/preproduction/continuite.sql");
 }
 
 export async function baseIntegree() {

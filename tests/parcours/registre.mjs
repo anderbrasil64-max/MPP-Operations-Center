@@ -4,6 +4,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { baseIntegree, baseJetableVide, chargerModele } from "../preproduction/base.mjs";
 import { grades } from "./service.mjs";
 import { dureeProprietaire, identitesSimulees } from "../preproduction/identites.mjs";
+import {
+  inscrireBanc, recuperation, restaurerBanc, verifierConnexion
+} from "../preproduction/continuite.mjs";
 import { transactions } from "../preproduction/transactions.mjs";
 
 export async function baseJetable() {
@@ -403,25 +406,35 @@ async function actionOfficier(tx, groupe, m, cle) {
 
 export async function creerRegistre({
   avecAdministration = false, preproduction = false, fabrique = baseIntegree,
-  identites = identitesSimulees()
+  identites = identitesSimulees(), reprise = false, leverPause = false
 } = {}) {
   const { db, retirer } = preproduction ? await fabrique() : { db: await baseJetable() };
   // Les deux identités sont définies ici. Les fenêtres partagent le planning
   // et la file de demandes, jamais les preuves, droits ni sessions d’un joueur.
   const noms = new Map();
-  function candidat(nom, rang, secondaire, rangBis) {
-    const jeu = randomUUID();
-    const bis = randomUUID();
-    noms.set(jeu, nom);
-    noms.set(bis, secondaire);
-    return { jeu, bis, rang, rangBis, alias: randomUUID(), discordSimule: nom.toLowerCase() + ".test" };
+  function candidats(sujets) {
+    function candidat(indice, nom, rang, secondaire, rangBis) {
+      const { jeu, bis, alias } = sujets ? sujets[indice] :
+        { jeu: randomUUID(), bis: randomUUID(), alias: randomUUID() };
+      if (!jeu || !bis || !alias || jeu === bis || noms.has(jeu) || noms.has(bis)) throw rejet(403);
+      noms.set(jeu, nom);
+      noms.set(bis, secondaire);
+      return { jeu, bis, rang, rangBis, alias, discordSimule: nom.toLowerCase() + ".test" };
+    }
+    return [candidat(0, "Alpin", 4, "Sommet", 9), candidat(1, "Aurore", 9, "Glacier", 4)];
   }
-  const etat = { noms, joueurs: [
-    candidat("Alpin", 4, "Sommet", 9),
-    candidat("Aurore", 9, "Glacier", 4)
-  ] };
+  const etat = { noms };
   try {
     etat.chef = await db.transaction(async tx => {
+      if (reprise === true) {
+        const profil = await restaurerBanc(tx, leverPause === true, etat, candidats, identites);
+        return ouvrir(tx, profil);
+      }
+      // Un registre déjà peuplé doit passer par la reprise, même si sa ligne
+      // d’ancrage manque. Ne jamais y installer un autre propriétaire.
+      if (await ligne(tx, "select 1 where exists(select from mpp_continuite.banc) " +
+          "or exists(select from mpp_essai.profils) or exists(select from mpp_essai.sessions)")) throw rejet(409);
+      etat.joueurs = candidats();
       // 10 h à Paris. Les deux seuils de reconfirmation seront hors silence.
       await tx.query("select mpp_essai.avancer(instant+interval '2 hours') from mpp_essai.horloge");
       const admin = await ouvrir(tx, null);
@@ -437,10 +450,12 @@ export async function creerRegistre({
         "from mpp_essai.horloge", chef);
       etat.coupe = id;
       await ligne(tx, "select mpp_essai.regler_competition($1,$2,1,true,true,'competition')", chef, id);
+      await inscrireBanc(tx, identites, etat);
       return chef;
     });
-  } catch {
+  } catch (e) {
     await db.close();
+    if ([403, 409].includes(e.status)) throw rejet(e.status);
     throw new Error("Initialisation des acteurs impossible.");
   }
 
@@ -471,8 +486,7 @@ export async function creerRegistre({
     try {
       const verifier = identites.preparerProprietaire();
       const cle = await executer(async tx => {
-        if ((await ligne(tx, "select pause from mpp_essai.horloge for share")).pause) throw rejet(409);
-        verifier();
+        await verifierConnexion(tx, verifier);
         await tx.query("update mpp_essai.sessions set revoquee=true where technique and not revoquee");
         return ouvrir(tx, null);
       });
@@ -571,7 +585,8 @@ export async function creerRegistre({
   return {
     joueur: onglet("cle", 0), coequipier: onglet("cle", 1), officier: onglet("chef"),
     ...(administration ? { administration } : {}),
-    ...(avecAdministration === "sur-demande" ? { connecterProprietaire } : {}),
+    ...(avecAdministration === "sur-demande"
+      ? { connecterProprietaire, ...recuperation(executer, identites) } : {}),
     // Commandes du banc uniquement. Aucun message navigateur ne pilote l'horloge.
     depart: (doublon = false, indice = 0) => pourJoueur(indice, async (tx, copie) => {
       const p = await compte(tx, copie.profil);
@@ -599,8 +614,7 @@ export async function creerRegistre({
     suspendre: (indice = 0) => pourJoueur(indice, async (tx, copie) => {
       // La commande du terminal demande aussi les deux validations.
       if (!avecAdministration) throw rejet(403);
-      const verifier = identites.preparerProprietaire();
-      verifier();
+      await verifierConnexion(tx, identites.preparerProprietaire());
       const admin = await ouvrir(tx, null);
       await ligne(tx, "select mpp_essai.suspendre($1,$2)", admin, copie.profil);
       await tx.query("update mpp_essai.sessions set revoquee=true where empreinte=sha256($1::bytea)", [admin]);

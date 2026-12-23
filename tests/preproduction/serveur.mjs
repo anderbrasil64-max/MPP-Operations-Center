@@ -68,9 +68,13 @@ async function servir(req, res, origine, sessions) {
   return json(res, rep.status, rep.body);
 }
 
-export async function demarrerPreproduction(fabrique, { maintenant = () => performance.now(), simuler } = {}) {
-  const identites = identitesSimulees({ maintenant, simuler });
-  const registre = await creerRegistre({ avecAdministration: "sur-demande", preproduction: true, fabrique, identites });
+export async function demarrerPreproduction(fabrique, {
+  maintenant = () => performance.now(), simuler, trousse, reprise = false, leverPause = false
+} = {}) {
+  const identites = identitesSimulees({ maintenant, simuler, trousse });
+  const registre = await creerRegistre({
+    avecAdministration: "sur-demande", preproduction: true, fabrique, identites, reprise, leverPause
+  });
   const sessions = new Map();
   let origine;
   const serveur = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, (req, res) => {
@@ -168,17 +172,26 @@ export async function demarrerPreproduction(fabrique, { maintenant = () => perfo
     return direction;
   }
 
+  function piloter(operation) {
+    if (ferme) return Promise.reject(new Error("Banc fermé."));
+    const ouverture = operation();
+    ouvertures.add(ouverture);
+    const terminer = () => ouvertures.delete(ouverture);
+    ouverture.then(terminer, terminer);
+    return ouverture;
+  }
+
   return {
     origine,
     joueur: canal(registre.joueur), coequipier: canal(registre.coequipier),
     officier: canal(registre.officier),
-    connecterProprietaire() {
-      const ouverture = connecterProprietaire();
-      ouvertures.add(ouverture);
-      const terminer = () => ouvertures.delete(ouverture);
-      ouverture.then(terminer, terminer);
-      return ouverture;
-    },
+    connecterProprietaire: () => piloter(connecterProprietaire),
+    signalerPerte: () => piloter(async () => {
+      await registre.signalerPerte();
+      await direction?.revoquer();
+    }),
+    // La récupération ne crée pas de canal. Une connexion complète doit suivre.
+    recupererProprietaire: () => piloter(registre.recupererProprietaire),
     synchroniser: registre.synchroniser, depart: registre.depart,
     suspendre: registre.suspendre, avancer: registre.avancer,
     async fermer() {

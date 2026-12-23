@@ -1,0 +1,90 @@
+// Pilotage local uniquement. Les opérations sensibles sont sérialisées sur
+// la ligne privée du banc et n’acceptent aucun paramètre du navigateur.
+const refus = status => Object.assign(new Error("Opération privée refusée."), { status });
+const ligne = async (tx, sql, valeurs) => (await tx.query(sql, valeurs)).rows[0];
+
+export async function inscrireBanc(tx, identites, etat) {
+  const joueurs = etat.joueurs.map(({ jeu, bis, alias }) => ({ jeu, bis, alias }));
+  await tx.query("insert into mpp_continuite.banc(proprietaire,facteur,secours,guide,coupe,joueurs) " +
+    "values($1,$2,$3,$4,$5,$6::text::jsonb)", [...identites.installation(), etat.guide, etat.coupe, JSON.stringify(joueurs)]);
+}
+
+async function verrouiller(tx) {
+  const h = await ligne(tx, "select pause from mpp_essai.horloge for share");
+  if (h.pause) throw refus(409);
+  if (!await ligne(tx, "select singleton from mpp_continuite.banc for update")) throw refus(403);
+}
+
+export async function verifierConnexion(tx, verifier) {
+  await verrouiller(tx);
+  if (!await ligne(tx, "select singleton from mpp_continuite.banc " +
+      "where not perdu and proprietaire=$1 and facteur=$2", verifier())) throw refus(403);
+}
+
+async function invalider(tx) {
+  await tx.query("update mpp_essai.sessions set revoquee=true where technique and not revoquee");
+  const actif = await ligne(tx, "update mpp_essai.administration set revision=revision+1 where active returning active");
+  if (!actif) throw refus(403);
+}
+
+export function recuperation(executer, identites) {
+  return {
+    async signalerPerte() {
+      const verifier = identites.preparerPerte();
+      await executer(async tx => {
+        await verrouiller(tx);
+        const perte = await ligne(tx, "update mpp_continuite.banc set perdu=true " +
+          "where not perdu and proprietaire=$1 and facteur=$2 returning singleton", verifier());
+        if (!perte) throw refus(403);
+        await invalider(tx);
+      });
+    },
+    async recupererProprietaire() {
+      const tentative = identites.preparerRecuperation();
+      await executer(async tx => {
+        await verrouiller(tx);
+        const reprise = await ligne(tx, "update mpp_continuite.banc set perdu=false,facteur=$3,secours=$4 " +
+          "where perdu and proprietaire=$1 and secours=$2 returning singleton", tentative.verifier());
+        if (!reprise) throw refus(403);
+        await invalider(tx);
+      });
+      tentative.adopter();
+    }
+  };
+}
+
+// Une seule instance du serveur exploite cette base jetable. Au démarrage,
+// écarter toutes les anciennes sessions, y compris si la liste des retraits
+// en mémoire a disparu. Le serveur ne se met à écouter qu’après COMMIT.
+export async function restaurerBanc(tx, leverPause, etat, candidat, identites) {
+  const h = await ligne(tx, "select pause from mpp_essai.horloge for update");
+  if (h.pause && !leverPause) throw refus(409);
+  const ancrage = await ligne(tx, "select guide,coupe,joueurs from mpp_continuite.banc for update");
+  if (!ancrage) throw refus(403);
+  if (h.pause) await tx.query("select mpp_essai.avancer(instant,false) from mpp_essai.horloge");
+  await tx.query("update mpp_essai.sessions set revoquee=true where not revoquee");
+  await tx.query("update mpp_essai.preuves set expire_a=clock_timestamp() " +
+    "where utilisee_a is null and expire_a>clock_timestamp()");
+
+  etat.guide = ancrage.guide;
+  etat.coupe = ancrage.coupe;
+  etat.noms.set(etat.guide, "Guide");
+  etat.joueurs = candidat(ancrage.joueurs);
+  for (const joueur of etat.joueurs) {
+    // Seules les références fictives et le profil reviennent. Aucun droit
+    // n’est restauré avant une nouvelle confirmation du principal courant.
+    const { rows } = await tx.query("select sujet,profil,grade_wot from mpp_essai.jeux where sujet in ($1,$2)",
+      [joueur.jeu, joueur.bis]);
+    for (const jeu of rows) {
+      if (joueur.profil && joueur.profil !== jeu.profil) throw refus(403);
+      joueur.profil = jeu.profil;
+      if (jeu.sujet === joueur.jeu) joueur.rang = jeu.grade_wot;
+      else joueur.rangBis = jeu.grade_wot;
+    }
+  }
+  identites.joueur("reconnexion", etat.guide);
+  const chef = await ligne(tx, "select j.profil from mpp_essai.jeux j join mpp_essai.effectif e " +
+    "on e.id=j.profil where j.sujet=$1 and j.principal and j.dans_clan and e.grade=3", [etat.guide]);
+  if (!chef) throw refus(403);
+  return chef.profil;
+}
