@@ -6,7 +6,7 @@ $source = (Resolve-Path -LiteralPath $Fichier).Path
 $recu = [IO.Path]::ChangeExtension($source, 'vu.txt')
 [xml]$modele = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        Title="MPP   ·   Suivi en direct" Width="462" Height="630" MinHeight="460" MinWidth="420"
+        Title="MPP   ·   Suivi en direct" Width="462" Height="666" MinHeight="460" MinWidth="420"
         Background="#071D38" Foreground="White" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="28,22,28,18">
@@ -21,6 +21,7 @@ $recu = [IO.Path]::ChangeExtension($source, 'vu.txt')
         </Ellipse>
         <TextBlock Name="Pourcent" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Grid>
+      <ProgressBar Name="Avancement" AutomationProperties.Name="Progression de l’étape" Height="6" Margin="0,3,0,12" Foreground="#73CEFE" Background="#263F60" BorderThickness="0"/>
       <TextBlock Name="Statut" FontSize="19" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
       <TextBlock Name="Texte" Foreground="#D2E5FF" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" MinHeight="37" Margin="0,6,0,10"/>
       <Border Background="#112E4F" CornerRadius="7" Padding="14,10">
@@ -30,7 +31,7 @@ $recu = [IO.Path]::ChangeExtension($source, 'vu.txt')
         <TextBlock Name="Total" DockPanel.Dock="Right" FontSize="14" FontWeight="SemiBold"/>
         <TextBlock Text="Préparation de l’ouverture du site" FontSize="13"/>
       </DockPanel>
-      <ProgressBar Name="Global" Height="5" Minimum="0" Maximum="100" Foreground="#7CDEB8" Background="#365578" BorderThickness="0"/>
+      <ProgressBar Name="Global" AutomationProperties.Name="Progression globale" Height="5" Minimum="0" Maximum="100" Foreground="#7CDEB8" Background="#365578" BorderThickness="0"/>
       <TextBlock Name="Pied" Foreground="#ADCAEA" Margin="0,11,0,0" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
     </StackPanel>
   </ScrollViewer>
@@ -52,13 +53,16 @@ function Actualiser-SuiviMpp {
         $ok = @(1..$n | Where-Object { $s.completed -contains $_ })
         $taux = [math]::Floor(100*$ok.Count/$n)
         $fenetre.FindName('Pourcent').Text = "$taux %"
+        $fenetre.FindName('Avancement').Maximum = $n
+        $fenetre.FindName('Avancement').Value = $ok.Count
+        $fenetre.FindName('Avancement').Foreground = if($ok.Count -eq $n){'#7CDEB8'}elseif($s.mode -eq 'paused'){'#FFD283'}else{'#73CEFE'}
         $fenetre.FindName('Etape').Text = "MPP   /   ÉTAPE $($s.step) SUR $($s.total)"
         $fenetre.FindName('Maj').Text = "Mis à jour à $($s.stamp)"
         $fenetre.FindName('Statut').Text = $s.status
         $fenetre.FindName('Texte').Text = $s.detail
         $fenetre.FindName('Total').Text = "$($s.global) %"
         $fenetre.FindName('Global').Value = $s.global
-        $fenetre.FindName('Pied').Text = "$($ok.Count) sur $n validés   ·   Fermer ce suivi ne coupe pas les essais."
+        $fenetre.FindName('Pied').Text = if ($ok.Count -eq $n) { "$n contrôles validés   ·   Tu peux fermer cette fenêtre." } else { "$($ok.Count) sur $n validés   ·   Fermer ce suivi ne coupe pas les essais." }
         $liste = $fenetre.FindName('Liste')
         $liste.Children.Clear()
         for ($i=1; $i -le $n; $i++) {
