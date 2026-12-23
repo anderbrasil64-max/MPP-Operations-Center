@@ -17,7 +17,7 @@ const ns = "http://specs.openid.net/auth/2.0",
 const alea = () => randomBytes(32).toString("hex");
 const h = (s) => createHash("sha256").update(s).digest("hex");
 const migration =
-  "supabase/postdeploy-migrations/20261223195004_alpha_0_13_0_comptes_wargaming.sql";
+  "supabase/postdeploy-migrations/20261223203433_alpha_0_13_0_comptes_wargaming.sql";
 const roles = [
   "",
   "commander",

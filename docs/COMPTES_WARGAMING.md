@@ -23,10 +23,18 @@ Cette étape prépare la reprise des fiches de `public.joueurs` en phase 06. Le 
 
 Un rang supérieur comprend les capacités des rangs inférieurs. Aucun grade ne donne l’administration technique. Les capacités annoncées par `moi` ne remplacent jamais le contrôle serveur de chaque action métier. Ce lot expose les routes de session et de décision. Les modules métier du site restent à raccorder avant ouverture. Aucun commandant n’est initialisé automatiquement. Le premier décideur exige une procédure distincte avec vérification humaine et autorisation explicite. Seule la base jetable initialise un commandant fictif.
 
+## Historique de la mise en place privée du 23 décembre 2026
+
+L’opérateur a autorisé une exception à la simulation par CLI pour cette seule transaction et la fonction fermée. Le navigateur n’atteignait pas le terminal isolé. Les 15 versions et noms précédents concordaient. Une comparaison en lecture seule sur le projet et deux répétitions PostgreSQL 17 locales avec compensation ont précédé l’installation. Cette exception ne vaut pour aucune autre livraison.
+
+La transaction préparée sous la version `20261223195004` a été enregistrée par Supabase sous la version `20261223203433`. Le fichier a été renommé sans toucher au SQL. Utiliser uniquement la version enregistrée pour reconstruire l’historique, sans rejouer la transaction ni réparer le registre distant.
+
+Après installation, les 16 tables étaient verrouillées. Les trois nouvelles tables étaient vides. Les sept routes de `mpp-comptes-wg` ont répondu HTTP 401 sans authentification. Les huit fichiers déployés correspondaient aux sources vérifiées.
+
 ## Ordre de mise en place privée
 
 - Vérifier le projet, les sauvegardes et la répétition de restauration, les 13 tables protégées, la phase 06, la maintenance manuelle, les quatre tâches suspendues et l’absence de session active. Comparer les versions de l’historique à la copie de travail. Ne rejouer ni la bascule 06 ni le nettoyage 07.
-- Préparer hors du site un répertoire CLI isolé avec les migrations déjà enregistrées, dont le garde de maintenance, et le seul ajout `20261223195004_alpha_0_13_0_comptes_wargaming.sql` de `supabase/postdeploy-migrations`. Vérifier le contenu. Exécuter `npx.cmd supabase@latest db push --dry-run --linked` et exiger exactement ce seul ajout. Arrêt en cas d’écart. Aucune réparation de l’historique, aucune confirmation automatique.
+- Préparer hors du site un répertoire CLI isolé avec les migrations déjà enregistrées, dont le garde de maintenance, et le seul ajout `20261223203433_alpha_0_13_0_comptes_wargaming.sql` de `supabase/postdeploy-migrations`. Vérifier le contenu. Exécuter `npx.cmd supabase@latest db push --dry-run --linked` et exiger exactement ce seul ajout. Arrêt en cas d’écart. Aucune réparation de l’historique, aucune confirmation automatique.
 - Après accord, installer la transaction et contrôler le total de 16 tables, les déclencheurs, la RLS, les privilèges, l’absence de dossiers et la conservation des 40 fiches si ce nombre est toujours celui du précontrôle. Les trois nouvelles tables ne sont pas exposées aux rôles de l’application.
 - Préparer `mpp-comptes-wg` à partir de `supabase/wargaming/index.ts`, des dépendances TypeScript locales et de `deno.json`. Exclure le client et les tests. Conserver la vérification JWT et la fermeture du runtime. Vérifier le refus HTTP sans identité. Le secret d’échange reste dans le coffre et la clé Wargaming reste sur OVHcloud.
 - La confirmation signée des départs exige les deux bibliothèques privées `fournisseur.php` et `service.php` de `tests/preproduction/wargaming` sur OVHcloud. L’ancienne version répond par un refus générique, ce qui bloque l’action sans enregistrer le départ. Préserver la configuration, les permissions et le fichier Web d’entrée. Ne remplacer qu’après contrôle et autorisation.

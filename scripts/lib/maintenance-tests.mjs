@@ -84,7 +84,7 @@ export async function verifierMaintenance(database, sqlFile, runPsql) {
 
   await run(script);
   await query("select mpp_maintenance.piloter('fermer');");
-  await run("supabase/postdeploy-migrations/20261223195004_alpha_0_13_0_comptes_wargaming.sql");
+  await run("supabase/postdeploy-migrations/20261223203433_alpha_0_13_0_comptes_wargaming.sql");
   await query("select mpp_maintenance.piloter('ouvrir');");
   await run("supabase/tests/maintenance/04_concurrence_wg.sql");
   // Deux connexions distinctes tentent de valider la même première révision.
