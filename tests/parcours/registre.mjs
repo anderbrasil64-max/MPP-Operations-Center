@@ -549,7 +549,13 @@ export async function creerRegistre({
           const { pause } = await ligne(tx, "select pause from mpp_essai.horloge");
           if (m.action === "lire") verifierChamps(m);
           else if (pause) throw rejet(409);
-          else if (m.action === "regles" || m.action === "presence") {
+          else if (m.action === "messages") {
+            if (!socle || !personnel || !cle) throw rejet(403);
+            verifierChamps(m, "actif edition");
+            if (typeof m.actif !== "boolean" || typeof m.edition !== "string" ||
+                !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(m.edition)) throw rejet(400);
+            await ligne(tx, "select * from mpp_socle.messages_prives($1,$2,$3)", cle, m.actif, m.edition);
+          } else if (m.action === "regles" || m.action === "presence") {
             await modifierCompetition(tx, groupe, cle, m);
           } else if (!personnel || ["valider", "refuser", "grade", "suspension", "delais"].includes(m.action)) {
             if (!cle) throw rejet(403);
@@ -559,6 +565,9 @@ export async function creerRegistre({
           let body;
           if (personnel) {
             body = await vueJoueur(tx, acteur, pause);
+            if (socle && !pause && body.joueur?.discord === "valide") {
+              body.messages = await ligne(tx, "select * from mpp_socle.messages_prives($1,null,null)", acteur.cle);
+            }
             if (body.joueur?.compte === "valide" && body.joueur.grade <= 3) {
               Object.assign(body, await revue(tx, groupe, acteur.cle));
             }

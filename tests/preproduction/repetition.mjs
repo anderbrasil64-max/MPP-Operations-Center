@@ -167,7 +167,7 @@ function verifierDelai(c, phase, minutes, attendus) {
   assert.deepEqual(c.messages.map(m => m.phase + "-" + m.seuil).sort(), attendus);
 }
 
-async function remplacer(serveur) {
+async function remplacer(serveur, distribuer) {
   const [alpin, aurore, guide] = serveur.clan;
   const joueurs = [alpin, aurore];
   await serveur.avancer(2); // Le premier créneau est désormais passé.
@@ -178,10 +178,13 @@ async function remplacer(serveur) {
     assert.ok(retour.changement.secondaireValide);
     verifierDelai(retour.changement, "remplacement", 2880, remplacement.slice(0, 1));
   }
+  await distribuer("depart", serveur);
   await serveur.avancer(24);
   await serveur.avancer(0);
   for (const joueur of joueurs) verifierDelai(await changement(joueur), "remplacement", 1440, remplacement.slice(0, 2));
+  await distribuer("veille", serveur);
   await serveur.avancer(20);
+  await distribuer("derniere", serveur);
   for (const joueur of joueurs) {
     const c = await changement(joueur);
     verifierDelai(c, "remplacement", 240, remplacement);
@@ -252,12 +255,13 @@ async function reconnecter(serveur, db) {
   return admin;
 }
 
-async function terminer(serveur, admin, observer, confirmer) {
+async function terminer(serveur, admin, observer, confirmer, distribuer) {
   const [sommet, glacier, guide] = serveur.clan;
   for (const [heures, minutes, attendus] of [[0, 720, aDouze], [10, 120, aDeux]]) {
     await serveur.avancer(heures);
     await serveur.avancer(0);
     for (const joueur of [sommet, glacier]) verifierDelai(await changement(joueur), "confirmation", minutes, attendus);
+    await distribuer(minutes === 720 ? "douze" : "deux", serveur);
   }
   await observer("rappels", serveur, admin);
   const accord = { action: "reconfirmer", dossier: (await changement(sommet)).dossier };
@@ -306,7 +310,7 @@ async function bilan(db) {
 }
 
 export async function verifierRepetition(db, {
-  controle, observer = async () => {}, confirmer = vue, socle, trousse = trousseSimulee({ reserve: true })
+  controle, observer = async () => {}, distribuer = async () => {}, confirmer = vue, socle, trousse = trousseSimulee({ reserve: true })
 } = {}) {
   const base = conserverBase(db);
   const { fabrique, couper } = avecCoupure(base);
@@ -316,9 +320,12 @@ export async function verifierRepetition(db, {
     await constituerClan(debut, admin);
     await organiser(debut, admin, controle);
     await observer("inscriptions", debut, admin);
-    await remplacer(debut);
+    await distribuer("accord", debut, admin);
+    await remplacer(debut, distribuer);
+    await distribuer("confirmation", debut);
     await interrompre(debut, admin, couper);
     await observer("pause", debut, admin);
+    await distribuer("pause", debut);
   } finally { await debut.fermer(); }
 
   const reprise = { repetition: true, reprise: true, trousse, socle };
@@ -327,7 +334,8 @@ export async function verifierRepetition(db, {
   const retour = await demarrerPreproduction(base, { ...reprise, leverPause: true });
   try {
     const admin = await reconnecter(retour, db);
-    await terminer(retour, admin, observer, confirmer);
+    await terminer(retour, admin, observer, confirmer, distribuer);
+    await distribuer("bilan", retour);
   } finally { await retour.fermer(); }
   await bilan(db);
 }

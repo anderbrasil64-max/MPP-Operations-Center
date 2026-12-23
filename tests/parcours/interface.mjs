@@ -107,7 +107,23 @@ function recours(section, retour) {
   section.append(bouton("Vérifier mes identités et demander un réexamen", () => envoyer({ action: "retour" }), "accent"));
 }
 
-function remplacement({ changement: c, joueur, grades }) {
+function preferenceMessages({ actif, edition }) {
+  const section = element("section", undefined, "panneau");
+  section.setAttribute("aria-label", "Messages privés Discord");
+  const titre = element("h2", "Messages privés Discord");
+  const detail = element("p", "Le bot peut te prévenir si ton compte principal quitte le clan et te rappeler " +
+    "de reconfirmer tes présences. Le choix reste facultatif. Aucun message réel ne part pendant cet essai.");
+  detail.id = "explication-messages";
+  const choix = bouton(actif ? "Désactiver les MP" : "Autoriser les MP", () =>
+    envoyer({ action: "messages", actif: !actif, edition }, actif ?
+      "Messages privés désactivés. Ta liaison Discord est conservée." : "Messages privés autorisés pour cette liaison."));
+  choix.id = "preference-messages";
+  choix.setAttribute("aria-describedby", detail.id);
+  section.append(titre, ligne("Réception", actif ? "Autorisée" : "Désactivée"), detail, choix);
+  main.append(section);
+}
+
+function remplacement({ changement: c, joueur, grades, messages }) {
   const etapes = {
     remplacement: ["Remplacer mon principal", c.ancien + " a quitté le clan. Seul un secondaire déjà validé peut le remplacer."],
     recours: ["Réexamen en cours", "Le délai est suspendu le temps de vérifier tes identités de jeu."],
@@ -161,7 +177,7 @@ function remplacement({ changement: c, joueur, grades }) {
   }
   const historique = element("section", undefined, "panneau");
   historique.classList.add("historique");
-  historique.append(element("h2", "Messages privés simulés"), element("small", "Du plus récent au plus ancien · Heure de Paris"));
+  historique.append(element("h2", messages ? "Avis du site" : "Messages privés simulés"), element("small", "Du plus récent au plus ancien · Heure de Paris"));
   if (!c.messages.length) historique.append(element("p", "Aucun message simulé."));
   for (const m of c.messages) {
     const nom = m.phase === "confirmation" ? "Présences" : "Principal";
@@ -457,6 +473,7 @@ async function envoyer(message, confirmation = "") {
       parcours(vue);
       if (vue.secondaire) compteSecondaire(vue.secondaire);
     }
+    if (!vue.pause && vue.messages) preferenceMessages(vue.messages);
     if (!vue.pause && vue.demandes) file(vue);
     if (!vue.pause && (vue.membres?.length || vue.delais)) main.append(administration(vue, { element, bouton, ligne, envoyer }));
     if (!vue.pause && vue.competition) competition(vue.competition, coupeOuverte);
@@ -469,7 +486,8 @@ async function envoyer(message, confirmation = "") {
     main.inert = false;
     main.setAttribute("aria-busy", "false");
     enCours = false;
-    const cible = erreur.textContent ? erreur : actionCoupe ?
+    const cible = erreur.textContent ? erreur :
+      message.action === "messages" ? main.querySelector("#preference-messages") : actionCoupe ?
       main.querySelector(message.action === "presence" ? "#date-" + message.index : ".coupe summary") :
       main.querySelector("h1");
     if (cible) {

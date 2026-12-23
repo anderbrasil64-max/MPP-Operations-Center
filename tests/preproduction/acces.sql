@@ -53,6 +53,10 @@ grant update (revoquee) on mpp_essai.sessions to mpp_serveur_essai;
 do $autoriser_controle$
 begin
   if to_regnamespace('mpp_socle') is not null then
+    if to_regprocedure('mpp_socle.messages_prives(bytea,boolean,uuid)') is not null then
+      grant usage on schema mpp_socle to mpp_serveur_essai;
+      grant execute on function mpp_socle.messages_prives(bytea,boolean,uuid) to mpp_serveur_essai;
+    end if;
     if to_regprocedure('mpp_socle.session_confirmee(bytea)') is not null then
       grant execute on function mpp_socle.session_confirmee(bytea) to mpp_serveur_essai;
     end if;

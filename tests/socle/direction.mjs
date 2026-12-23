@@ -20,6 +20,11 @@ async function verifierRole(db) {
     "select 1 from mpp_socle.proprietaire",
     "select 1 from mpp_socle.continuite",
     "select 1 from mpp_socle.defis",
+    "select 1 from mpp_socle.accords",
+    "select 1 from mpp_socle.remises",
+    "select * from mpp_socle.prelever_mp()",
+    "select mpp_socle.arbitrer_mp(gen_random_uuid(),'confirmation',2,true)",
+    "select mpp_socle.acquitter_mp(gen_random_uuid(),'recu')",
     "select 1 from mpp_continuite.banc",
     "select mpp_maintenance.piloter('ouvrir')",
     "update mpp_essai.administration set active=false",
@@ -93,6 +98,7 @@ async function reprise(db, socle, trousse) {
 
 export async function verifierDirectionHttp(db, charger, trousse, options = {}) {
   const socle = pilotePrive();
+  await charger("tests/socle/06_remises.sql");
   await charger("tests/preproduction/acces.sql");
   try {
     await verifierRole(db);

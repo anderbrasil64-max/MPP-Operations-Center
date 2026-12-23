@@ -4,8 +4,9 @@ import { verifierRepetition } from "../preproduction/repetition.mjs";
 import { trousseSimulee } from "../preproduction/identites.mjs";
 import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mjs";
 import { verifierDirectionHttp } from "../socle/direction.mjs";
+import { piloteRemises } from "../socle/remises.mjs";
 
-test("Direction privée · parcours HTTP après remise à zéro, double perte, reprise et séparation de l’officier", {
+test("Direction privée · remise à zéro, reprise, officier distinct et messages privés sur accord individuel", {
   timeout: 180000
 }, async () => {
   const { db, retirer } = await baseIntegree();
@@ -18,7 +19,7 @@ test("Direction privée · parcours HTTP après remise à zéro, double perte, r
     await reinitialiser(db);
     const direction = await enroler(db, trousse);
     await rouvrir(db, direction, { inscriptionHttp: true });
-    await verifierDirectionHttp(db, charger, trousse);
+    await verifierDirectionHttp(db, charger, trousse, { distribuer: piloteRemises(db) });
   } catch (e) {
     const source = e.stack?.match(/(?:[a-z-]+\.mjs):\d+/g)?.slice(0, 4) ?? [];
     const code = /^[0-9A-Z]{5}$/.test(e.code) ? e.code : "contrat";

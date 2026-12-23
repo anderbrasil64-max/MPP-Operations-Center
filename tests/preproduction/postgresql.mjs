@@ -19,6 +19,7 @@ import { verifierRepetition } from "./repetition.mjs";
 import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mjs";
 import { verifierIdentite } from "../socle/identite-privee.mjs";
 import { verifierDirectionHttp } from "../socle/direction.mjs";
+import { piloteRemises } from "../socle/remises.mjs";
 import { verifierConcurrence } from "../socle/concurrence.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
 
@@ -77,15 +78,15 @@ select (select count(*)=3 from mpp_essai.profils)
        from mpp_essai.disponibilites d join mpp_essai.jeux j on j.sujet=d.jeu
        where d.etat='prevue' and d.competition is not null) as conforme`;
 
-async function concurrenceSecours(pool, lancer, identite = false) {
+async function concurrenceSecours(pool, lancer, cible = "continuite") {
   let decisions;
   try {
     await pool.begin(async sql => {
       // Tenir le verrou jusqu’à ce que deux transactions distinctes attendent
       // sur la même ligne. Le second demandeur devra relire l’état validé.
-      await sql.unsafe(identite
-        ? "select unique_ligne from mpp_socle.proprietaire for update"
-        : "select singleton from mpp_continuite.banc for update");
+      if (cible === "remises") await sql.unsafe("select 1 from mpp_essai.horloge for update");
+      else if (cible === "identite") await sql.unsafe("select unique_ligne from mpp_socle.proprietaire for update");
+      else await sql.unsafe("select singleton from mpp_continuite.banc for update");
       decisions = lancer();
       for (let i = 0; i < 160; i++) {
         await sql.unsafe("select pg_stat_clear_snapshot()");
@@ -224,7 +225,7 @@ export async function verifierPostgres(database, sqlFile, { repetition = false, 
       if (identite) {
         etape = "rattachement privé, second facteur et révocation du fournisseur fictif";
         await verifierIdentite(db, chemin => sqlFile(chemin, database),
-          lancer => concurrenceSecours(pool, lancer, true));
+          lancer => concurrenceSecours(pool, lancer, "identite"));
         console.info("[database] MPP-IDENTITE PASS adresse réservée, second facteur, preuve unique sur deux connexions et révocation");
         return;
       }
@@ -238,7 +239,9 @@ export async function verifierPostgres(database, sqlFile, { repetition = false, 
       console.info("[database] MPP-SOCLE PASS fermeture bloquée, intervention isolée et défi unique sur deux connexions");
       etape = "passage du propriétaire à la couche HTTP limitée";
       await db.query("select mpp_maintenance.piloter('ouvrir')");
-      await verifierDirectionHttp(db, chemin => sqlFile(chemin, database), trousse, { controle });
+      const distribuer = piloteRemises(db, lancer => concurrenceSecours(pool, lancer, "remises"));
+      await verifierDirectionHttp(db, chemin => sqlFile(chemin, database), trousse, { controle, distribuer });
+      console.info("[database] MPP-REMISES PASS accord individuel, deux connexions, pause, retrait et absence de doublon");
       console.info("[database] MPP-DIRECTION PASS défi, officier distinct, six profils et décision unique après remise à zéro");
       console.info("[database] MPP-DIRECTION PASS perte simple et double, coupure, reprise et révocation, rôle retiré");
     }

@@ -18,6 +18,10 @@ begin
   end if;
   if to_regnamespace('mpp_socle') is not null then
     perform mpp_maintenance.integrite();
+    if to_regprocedure('mpp_socle.messages_prives(bytea,boolean,uuid)') is not null then
+      revoke execute on function mpp_socle.messages_prives(bytea,boolean,uuid) from mpp_serveur_essai;
+      revoke usage on schema mpp_socle from mpp_serveur_essai;
+    end if;
     if to_regprocedure('mpp_socle.session_confirmee(bytea)') is not null then
       revoke execute on function mpp_socle.session_confirmee(bytea) from mpp_serveur_essai;
     end if;

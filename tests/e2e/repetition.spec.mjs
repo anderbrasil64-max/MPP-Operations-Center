@@ -48,8 +48,19 @@ async function verifierParcours(context, socle) {
   async function observer(etape, serveur, admin) {
     const [premier, second, guide] = serveur.clan;
     if (etape === "inscriptions") {
-      await effectif(admin, true);
+      const directionPrivee = await effectif(admin, true);
+      await expect(directionPrivee.getByRole("region", { name: "Messages privés Discord" })).toHaveCount(0);
       const officier = await effectif(guide, false);
+      if (socle) {
+        const mp = officier.getByRole("region", { name: "Messages privés Discord" });
+        await expect(mp).toContainText("Désactivée");
+        for (const [action, suivante] of [["Autoriser les MP", "Désactiver les MP"], ["Désactiver les MP", "Autoriser les MP"]]) {
+          await mp.getByRole("button", { name: action }).press("Enter");
+          await expect(mp.getByRole("button", { name: suivante })).toBeFocused();
+          await expect(officier.locator(".compteurs strong")).toHaveText(["6", "5", "6"]);
+          await verifierPage(officier);
+        }
+      }
       await officier.locator(".coupe summary").press("Enter");
       await expect(officier.locator(".grille article").nth(1).locator(".repere")).toHaveText("3 présents");
       await verifierPage(officier);
@@ -69,6 +80,10 @@ async function verifierParcours(context, socle) {
         await titre(page, "Reconfirmer mes présences");
         await expect(direction(page)).toHaveCount(0);
         await expect(page.locator(".historique article")).toHaveCount(6);
+        if (socle) {
+          await expect(page.getByRole("heading", { name: "Avis du site" })).toBeVisible();
+          await expect(page.getByRole("button", { name: "Autoriser les MP" })).toBeVisible();
+        }
         for (const seuil of [12, 2]) {
           await expect(page.getByText("Présences · H−" + seuil, { exact: true })).toBeVisible();
         }
