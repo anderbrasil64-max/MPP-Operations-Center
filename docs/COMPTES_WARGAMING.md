@@ -29,7 +29,35 @@ La version Alpha 0.13.0.5 charge `js/acces-wg.mjs` et le client commun `js/clien
 
 Le parcours d’essai comprend la connexion européenne, la reprise par code, l’attente sans session, les grades MPP et WoT, la liste des subordonnés et la confirmation de chaque décision. Le code est saisi après le retour et effacé à la soumission ou à l’abandon. Le ticket reste en mémoire et ne peut être échangé qu’une fois. L’horloge du serveur gouverne son expiration. Une panne masque les données et permet de recommencer la vérification. La déconnexion retire la session de l’onglet immédiatement.
 
-Le scénario intégré dans `tests/e2e/acces-wg.spec.mjs` intercepte toutes les requêtes. Il exécute le gestionnaire HTTP des comptes et la migration existante sur une base en mémoire. Les fournisseurs Wargaming et OVHcloud sont simulés. Le banc de régression de l’ancienne interface fonctionne seulement sur la boucle locale HTTP, avec un attribut injecté par Playwright. Il n’existe aucun repli sur la connexion historique en cas d’erreur. Les présences, les compétitions et Discord n’acceptent pas encore cette nouvelle session.
+Le scénario intégré dans `tests/e2e/acces-wg.spec.mjs` intercepte toutes les requêtes. Il exécute le gestionnaire HTTP des comptes et la migration existante sur une base en mémoire. Les fournisseurs Wargaming et OVHcloud sont simulés. Le banc de régression de l’ancienne interface fonctionne seulement sur la boucle locale HTTP, avec un attribut injecté par Playwright. Il n’existe aucun repli sur la connexion historique en cas d’erreur. À partir de la version suivante, les activités utilisent la même session en environnement de test.
+
+## Activités du clan · Alpha 0.13.0.6
+
+La version de test ajoute la route privée `clan` dans `mpp-comptes-wg`. Le site livré est fermé par défaut. La fonction déployée antérieurement ne reçoit aucune mise à jour lors du push sur cette branche. Aucune migration supplémentaire n’est requise.
+
+| Grade MPP validé | Présence personnelle | Feuille du clan et compétitions | Demande Discord | Décisions de compte et Discord |
+| --- | --- | --- | --- | --- |
+| Commandant, commandant en second, officier du personnel | Oui | Oui | Oui | Subordonnés seulement |
+| Officier de combat | Oui | Oui | Oui | Non |
+| Officier du renseignement, quartier-maître, recruteur, officier subalterne, soldat, recrue | Oui | Non | Oui | Non |
+| Réserviste | Non | Non | Oui | Non |
+
+Chaque appel vérifie la session, l’état de maintenance et l’appartenance au clan via le canal signé. Le serveur fixe l’identité du joueur. Il valide les champs et le grade, verrouille les fiches par ordre d’identifiant, puis revérifie la session et la révision dans une transaction PostgreSQL. Il utilise les tables de la phase 06. Il ne distribue aucun jeton aux anciennes RPC et ne crée aucune session administrative.
+
+- **Présences.** Les joueurs éligibles consultent les dates à venir autorisées par les rôles de la compétition. La saisie exige une date ouverte et des horaires proposés. Une fiche modifiée depuis sa lecture doit être rechargée. La feuille collective exclut les Réservistes, les anciens comptes sans liaison, les joueurs inactifs et les comptes techniques.
+- **Compétitions.** La création inclut le public et une première date. Le gestionnaire peut changer le nom, la description et le statut, ajouter une date et retirer une date future sans réponse ni rappel. Les configurations existantes de notification sont préservées. Les automatisations restent désactivées à la création. Ni archivage, ni suppression de compétition, ni gestion technique des comptes. Une nouvelle tentative avec la même opération et les mêmes données retourne la création d’origine.
+- **Discord.** Le code privé reste affiché dans l’onglet pour dix minutes au maximum. Seule son empreinte est enregistrée. L’interaction Discord existante vérifie la commande `/lier` et doit partager le même secret de service. Après cette preuve, un supérieur peut valider ou refuser la demande encore valide. Le serveur contrôle aussi le clan et le grade du demandeur. Aucun identifiant Discord fourni par le navigateur n’est accepté. Le commandant ne peut pas valider sa propre liaison. La procédure exceptionnelle pour son cas reste à définir séparément.
+- **Limites.** La révocation intervient au contrôle suivant. Un échec de transport bloque l’action sans enregistrer un départ. Le bot, les messages privés, les rappels et la reconfirmation à 24 heures n’ont pas été activés par cette livraison.
+
+### Vérifications et exploitation
+
+Exécuter `npm test` puis `npm run test:e2e`. La suite `tests/edge/droits-clan.mjs` exerce chaque grade sur PostgreSQL en mémoire et sur PostgreSQL 17 avec le pilote du serveur dans le banc HTTP du runner. Le test navigateur de bout en bout utilise deux onglets, des fournisseurs simulés et la RPC de réception de la preuve Discord. Il n’envoie rien à Discord. L’artefact Web n’embarque ni les tests ni les sources serveur.
+
+Après autorisation distincte, vérifier que les sauvegardes, la version de phase 06, les rôles, la liaison privée et les secrets sont conformes. Conserver la maintenance et la protection JWT. Préparer d’abord la fonction des comptes avec les nouveaux modules locaux, puis l’interaction Discord et enfin le client compatible. Le changement de l’interaction porte uniquement sur son texte de confirmation. Qualifier la passerelle, les droits et les refus avant toute ouverture décidée par le propriétaire. Aucune tâche ne doit être relancée par le simple déploiement.
+
+En cas d’écart, conserver le verrou et la fonction fermée. Revenir aux paquets précédents pour le serveur et le client. Aucune modification du schéma ni suppression des dossiers ou des présences n’est nécessaire. Une transaction métier interrompue est annulée par le pilote. Une nouvelle vérification du clan peut légitimement suspendre une fiche lors d’un départ confirmé.
+
+Suivre la [progression vers l’ouverture](AVANCEMENT_MPP.md).
 
 ## Première désignation sous accord séparé
 

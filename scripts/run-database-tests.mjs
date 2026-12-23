@@ -767,6 +767,19 @@ export async function runDatabaseTests() {
       });
     }
 
+    // Après installation du pilote sur le seul banc HTTP, vérifier les
+    // transactions de l'interface sur une autre copie de la phase 06.
+    if (modeHttp(process.env)) {
+      const { verifierActivitesPg } = await import("../tests/preproduction/activites-postgres.mjs");
+      await withEphemeralDatabase(target, "maintenance", async (databaseName) => {
+        for (const phase of databaseExecutionOrder) {
+          await executeDatabasePhase(phase, databaseName, testPlan);
+          if (phase === "cutover-06") break;
+        }
+        await verifierActivitesPg(databaseName, sqlFile);
+      });
+    }
+
     await withEphemeralDatabase(target, "full-forward", async (databaseName) => {
       for (const phase of databaseExecutionOrder) {
         await executeDatabasePhase(phase, databaseName, testPlan);

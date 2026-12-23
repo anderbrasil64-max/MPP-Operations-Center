@@ -11,6 +11,7 @@ const expected = new Set([
   "index.html",
   "js/config.js",
   "js/acces-wg.mjs",
+  "js/activites-wg.mjs",
   "js/client-wargaming.mjs",
   "js/competitions.js",
   "js/dialog.js",

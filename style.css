@@ -18,7 +18,7 @@
   --or: #ffb364;
   --bleu: #7abfff;
   --violet: #baabff;
-  --photo: url("images/mpp-alpes.jpg?v=0.13.0.5");
+  --photo: url("images/mpp-alpes.jpg?v=0.13.0.6");
   --rail: clamp(228px, 17.5vw, 260px);
   --gouttiere: clamp(22px, 2.4vw, 44px);
   --rayon: 13px;
@@ -512,6 +512,35 @@ body:has(#modal-overlay) { overflow: hidden; }
   .wg-grades { grid-template-columns: 1fr; gap: 3px; }
   .wg-grades dd { text-align: left; }
   .wg-grades dt:not(:first-child) { margin-top: 7px; }
+}
+/* Activités accessibles depuis le profil Wargaming */
+.wg-navigation { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(204px,100%),1fr)); gap: 10px; }
+.wg-navigation button { justify-content: flex-start; min-height: 54px; text-align: left; }
+.wg-navigation .button-icon { color: var(--accent); }
+.wg-carte, .wg-feuille { margin: 0; border-radius: var(--rayon); background: var(--surface); border: 1px solid var(--ligne); }
+.wg-carte { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: clamp(14px,2vw,22px); }
+.wg-carte .wg-rubrique { font-size: .72rem; letter-spacing: .085em; }
+.wg-carte h3 { font-size: 1.24rem; }
+.wg-ligne, .wg-feuille li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; }
+.wg-ligne, .wg-feuille li + li { border-top: 1px solid var(--contour); }
+.wg-feuille { padding: 3px 16px; list-style: none; }
+.wg-feuille span { font-size: .9rem; color: var(--texte); overflow-wrap: anywhere; }
+.wg-heures { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 12px 16px; border: 1px solid var(--contour); border-radius: 9px; }
+.wg-heures legend { padding-inline: 5px; font-size: .92rem; }
+.wg-formulaire textarea { resize: vertical; }
+.wg-formulaire input[type="date"] { min-width: 0; width: 100%; }
+.wg-code { text-align: center; color: var(--accent); letter-spacing: .18em; font-size: clamp(1.45rem,5vw,2rem); background: var(--surface); padding: 14px; border-radius: 9px; }
+@media (min-width: 901px) {
+  #app.wg-connecte { grid-template-columns: minmax(310px,.82fr) minmax(0,1.18fr); }
+  #app.wg-connecte .espace { padding: clamp(30px,3vw,44px); }
+  .wg-connecte .bienvenue strong { font-size: clamp(2rem,3vw,2.7rem); }
+  .wg-connecte .logo-zone { background-position: center, center, 70% center; }
+}
+@media (max-width: 900px) {
+  #app.wg-connecte { grid-template-columns: minmax(0,1fr); max-width: 660px; }
+  .wg-connecte .logo-zone { min-height: 0; padding: 16px 22px; background-position: center, center, 76% 32%; }
+  .wg-connecte .bienvenue { display: none; }
+  .wg-connecte #version-site { margin-top: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

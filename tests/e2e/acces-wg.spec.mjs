@@ -86,7 +86,9 @@ async function simuler(page, ouvert = true, serviceLocal = null) {
     if (suivi.panne) return repondre({ etat: "indisponible" }, 503);
     if (suivi.revoque) return repondre({ etat: "refus" }, 403);
     if (action === "moi") return repondre({
-      etat: "actif", pseudo: "Eclaireur_07", grade: suivi.grade, wot: suivi.wot, droits: { valider: suivi.valider }
+      etat: "actif", pseudo: "Eclaireur_07", grade: suivi.grade, wot: suivi.wot,
+      droits: { valider: suivi.valider, discord: true, presence: suivi.droitsForces || suivi.grade < 11,
+        competitions: suivi.droitsForces || suivi.grade <= 4, presencesGenerales: suivi.droitsForces || suivi.grade <= 4 }
     });
     if (action === "file") return repondre({ etat: "file", dossiers: suivi.dossiers });
     if (action === "decider") {
@@ -203,6 +205,26 @@ test("Une promotion ne donne aucun droit avant validation, une panne diffère du
   expect(suivi.erreurs).toEqual([]);
 });
 
+test("Navigation des onze grades et limites même si les droits affichés sont trop larges", async ({ page }) => {
+  const suivi = await simuler(page);
+  await page.goto(site);
+  for (let grade = 1; grade <= 11; grade++) {
+    suivi.grade = grade;
+    suivi.wot = grade;
+    suivi.droitsForces = true;
+    if (grade === 1) await connecter(page).click();
+    else await bouton(page, "Actualiser").click();
+    await expect(titre(page, "Eclaireur_07")).toBeVisible();
+    await expect(bouton(page, "Discord")).toHaveCount(1);
+    await expect(bouton(page, "Mes présences")).toHaveCount(grade < 11 ? 1 : 0);
+    await expect(bouton(page, "Présences du clan")).toHaveCount(grade <= 4 ? 1 : 0);
+    await expect(bouton(page, "Compétitions")).toHaveCount(grade <= 4 ? 1 : 0);
+    await expect(page.getByText(/Demandes à valider/)).toHaveCount(grade <= 3 ? 1 : 0);
+  }
+  expect(suivi.appels.filter(a => a === "file")).toHaveLength(3);
+  expect(suivi.erreurs).toEqual([]);
+});
+
 test("Du navigateur au schéma MPP, reprise, premier commandant, décision et départ", async ({ page }) => {
   test.setTimeout(120000);
   const { baseJetableVide, fichier, reconstruirePhaseSix } = await import("../preproduction/base.mjs");
@@ -228,7 +250,9 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
 
     // Exécuter le vrai gestionnaire HTTP et son SQL. Seuls les deux
     // fournisseurs distants et le transport HTTPS restent simulés.
-    const traiter = creerComptes({ origine, clan, lire, consulter, envoyer });
+    const { activitesJetables } = await import("../preproduction/activites-wg.mjs");
+    const banc = activitesJetables(db);
+    const traiter = creerComptes({ origine, clan, lire, consulter, envoyer, ...banc.config });
     const suivi = await simuler(page, true, async (route, u) => {
       const req = route.request();
       const cible = origine + u.pathname + u.search;
@@ -271,7 +295,6 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     await bouton(officier, "Valider " + membre.nom).click();
     await officier.getByRole("dialog").getByRole("button", { name: "Valider" }).click();
     await expect(officier.getByText("Compte validé.")).toBeVisible();
-    await officier.close();
 
     visiteur = membre;
     await bouton(page, "Retour à l’accueil").click();
@@ -279,6 +302,51 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     await expect(titre(page, membre.nom)).toBeVisible();
     await expect(page.getByText("Officier de combat", { exact: true })).toHaveCount(2);
     await expect(page.getByText(/Demandes à valider/)).toHaveCount(0);
+    await bouton(page, "Compétitions").click();
+    await bouton(page, "Nouvelle compétition").click();
+    await page.getByLabel("Nom de la compétition").fill("Coupe des Alpes");
+    await page.getByLabel("Description", { exact: true }).fill("Batailles en équipe");
+    await page.getByLabel("État des inscriptions").selectOption("Ouverte");
+    await page.getByLabel("Date de jeu").fill(new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10));
+    await page.getByLabel("Horaires de Paris").fill("20:30, 21:15, 22:00");
+    await verifierVue(page);
+    await bouton(page, "Créer la compétition").click();
+    await expect(page.getByText("Compétition créée.")).toBeVisible();
+    await verifierVue(page);
+    await bouton(page, "Retour au profil").click();
+    await bouton(page, "Mes présences").click();
+    await page.getByRole("button", { name: /Répondre pour Coupe des Alpes/ }).click();
+    await page.getByLabel("Ma réponse").selectOption("Présent");
+    await page.getByLabel("22:00").uncheck();
+    await verifierVue(page);
+    await bouton(page, "Enregistrer ma présence").click();
+    await expect(page.getByText("Réponse enregistrée pour Coupe des Alpes.")).toBeVisible();
+    await bouton(page, "Retour au profil").click();
+    await bouton(page, "Présences du clan").click();
+    await page.locator("section").filter({ hasText: "Coupe des Alpes" }).getByRole("button", { name: "Voir la feuille" }).click();
+    await expect(page.getByText("Présent · 20:30 · 21:15")).toBeVisible();
+    await verifierVue(page);
+    await bouton(page, "Retour aux dates").click();
+    await bouton(page, "Retour au profil").click();
+    await bouton(page, "Discord").click();
+    await expect(titre(page, "Discord non lié")).toBeVisible();
+    await verifierVue(page);
+    await bouton(page, "Obtenir un code").click();
+    const code = await page.locator(".wg-code").textContent();
+    expect(await banc.lier(code, "123456789012345678", "TesteurAlpes")).toBe(true);
+    await bouton(page, "Vérifier ma demande").click();
+    await expect(page.getByText("Un supérieur doit valider ta demande.")).toBeVisible();
+    await expect(page.locator(".wg-code")).toHaveCount(0);
+    await bouton(officier, "Discord").click();
+    await expect(officier.getByText("Discord · TesteurAlpes")).toBeVisible();
+    await bouton(officier, "Valider la liaison").click();
+    await officier.getByRole("dialog").getByRole("button", { name: "Valider" }).click();
+    await expect(officier.getByText("Liaison validée.")).toBeVisible();
+    await officier.close();
+    await bouton(page, "Actualiser").click();
+    await expect(titre(page, "Discord lié")).toBeVisible();
+    await expect(bouton(page, "Obtenir un code")).toHaveCount(0);
+    banc.verifier();
     membre.panne = true;
     await bouton(page, "Actualiser").click();
     await expect(titre(page, "Vérification indisponible")).toBeVisible();

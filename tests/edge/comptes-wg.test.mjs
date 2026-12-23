@@ -10,6 +10,8 @@ import { creerComptes, droits } from "../../supabase/wargaming/comptes.ts";
 import { siteMPP } from "../../supabase/wargaming/controle.ts";
 import { fournisseursFictifs, origine, racine, migration, retourSigne } from "../preproduction/fournisseurs-wg.mjs";
 import { preparerPremierCommandant } from "../preproduction/premier-commandant.mjs";
+import { activitesJetables } from "../preproduction/activites-wg.mjs";
+import { verifierActivites } from "./droits-clan.mjs";
 
 const alea = () => randomBytes(32).toString("hex");
 const h = (s) => createHash("sha256").update(s).digest("hex");
@@ -41,7 +43,8 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
       }
     };
     const une = async (...args) => (await lire(...args))[0];
-    const traiter = creerComptes({ origine, clan, lire, consulter, envoyer });
+    const banc = activitesJetables(db);
+    const traiter = creerComptes({ origine, clan, lire, consulter, envoyer, ...banc.config });
     const preparer = (options = {}) =>
       preparerPremierCommandant({ db, clan, consulter, ...options });
     const confirmer = (apercu) =>
@@ -434,6 +437,12 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         assert.equal((await moi(expiree)).status, 403);
       },
     );
+    const joueurs = [null, commandant, adjoint, personnel, combat];
+    for (let grade = 5; grade <= 10; grade++) joueurs[grade] = joueur(20 + grade, grade);
+    joueurs[11] = nouveau;
+    const sessions = [null, chef, second, officier, strateur];
+    for (let grade = 5; grade <= 11; grade++) sessions[grade] = await session(joueurs[grade]);
+    await verifierActivites({ scenario, post, sessions, joueurs, lire, banc });
     await scenario(
       "Promotion soumise à un supérieur, rejet sans élévation, rétrogradation immédiate et invalidation",
       async () => {
@@ -441,6 +450,7 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         assert.equal((await moi(soldat)).status, 403);
         soldat = await session(veteran);
         assert.equal((await moi(soldat)).grade, 9);
+        assert.equal((await post("clan", { action: "competitions" }, soldat)).status, 403);
         assert.equal(
           (await decider(officier, {
             ...await demande(officier, veteran),
@@ -456,17 +466,22 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         assert.equal((await decider(second, d)).etat, "promotion");
         soldat = await session(veteran);
         assert.equal((await moi(soldat)).droits.valider, true);
+        assert.equal((await post("clan", { action: "competitions" }, soldat)).status, 200);
         veteran.rang = 10;
+        assert.equal((await post("clan", { action: "competitions" }, soldat)).status, 403);
         assert.equal((await moi(soldat)).status, 403);
         assert.equal((await profil(veteran)).grade, 10);
         soldat = await session(veteran);
         assert.equal((await moi(soldat)).droits.valider, false);
+        assert.equal((await post("clan", { action: "competitions" }, soldat)).status, 403);
+        assert.equal((await post("clan", { action: "planning" }, soldat)).status, 200);
       },
     );
     await scenario(
       "Une indisponibilité, une signature invalide et un faux formulaire ne donnent aucun droit",
       async () => {
         veteran.panne = true;
+        assert.equal((await post("clan", { action: "planning" }, soldat)).status, 503);
         assert.equal((await moi(soldat)).status, 503);
         veteran.panne = false;
         veteran.rang = 0;
@@ -536,6 +551,7 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         await lire("select mpp_maintenance.piloter('fermer')");
         assert.equal((await moi(chef)).status, 503);
         assert.equal((await post("file", {}, chef)).status, 503);
+        assert.equal((await post("clan", { action: "discord" }, chef)).status, 503);
         await lire("select mpp_maintenance.integrite()");
         await lire("select mpp_maintenance.verifier_pause()");
       },

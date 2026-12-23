@@ -42,6 +42,13 @@ export function clientWargaming(origine) {
       });
       if (depart !== generation && route !== "fermer") return { etat: "refus" };
       if (!rep.ok) {
+        if (route === "clan" && [403, 409, 422, 429].includes(rep.status)) {
+          const retour = await rep.json().catch(() => null);
+          if (depart !== generation) return { etat: "refus" };
+          if (["interdit", "invalide", "conflit", "patience"].includes(retour?.etat)) {
+            return { etat: retour.etat };
+          }
+        }
         if (rep.status === 401 || rep.status === 403) {
           if (depart === generation) oublier();
         }
@@ -104,6 +111,7 @@ export function clientWargaming(origine) {
       return retour.etat === "pret" ? retour.echanger(ancienCode) : retour;
     },
     moi: () => appel("moi"),
+    clan: (action, champs = {}) => appel("clan", { ...champs, action }),
     file: () => appel("file"),
     decider: ({ dossier, revision }, accord) =>
       appel("decider", { dossier, revision, accord }),

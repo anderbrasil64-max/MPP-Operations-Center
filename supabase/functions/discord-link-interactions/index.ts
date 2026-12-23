@@ -132,7 +132,7 @@ Deno.serve(async (req: Request) => {
       statut: "succes",
     });
     return messageEphemere(
-      "Compte Discord reçu. Un SuperAdmin doit encore valider la liaison.",
+      "Compte Discord reçu. La liaison attend la validation d’un officier habilité.",
     );
   } catch (erreur) {
     if (erreur instanceof ErreurRequete) {

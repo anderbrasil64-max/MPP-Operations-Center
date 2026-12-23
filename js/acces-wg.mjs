@@ -1,4 +1,5 @@
-import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.5";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.6";
+import { creerActivites } from "./activites-wg.mjs?v=0.13.0.6";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",
@@ -30,6 +31,7 @@ export async function demarrerAcces() {
 
   function ecran(rubrique, titre, ...enfants) {
     clearTimeout(minuterie);
+    document.getElementById("app").classList.remove("wg-connecte");
     const entete = element("h2", { tabIndex: -1 }, titre);
     zone.replaceChildren(element("div", { className: "wg-vue" }, [
       element("div", { className: "wg-entete" }, [
@@ -77,9 +79,21 @@ export async function demarrerAcces() {
   }
 
   const quitter = () => secondaire("Se déconnecter", deconnexion);
+  function membre(rubrique, titre, ...enfants) {
+    ecran(rubrique, titre, ...enfants);
+    document.getElementById("app").classList.add("wg-connecte");
+    minuterie = setTimeout(() => {
+      window.MPPDialog.fermer(true);
+      deconnexion();
+    }, 10 * 60 * 1000);
+  }
+  const activites = creerActivites({
+    client, membre, attente, actif: id => vue === id, courant: () => vue, profil,
+    incident, quitter, element, bouton, groupe, secondaire, texte, note
+  });
   function incident(r) {
     if (r.etat === "indisponible" && client.aUneSession()) {
-      ecran("Espace membre", "Vérification indisponible",
+      membre("Espace membre", "Vérification indisponible",
         note("Le serveur ne peut pas confirmer tes droits. Actualise ton profil avant de continuer.", true),
         groupe(bouton("Réessayer", () => profil(), { icon: "refresh" }), quitter()));
       return;
@@ -179,18 +193,15 @@ export async function demarrerAcces() {
         dossiers.length ? element("ul", {}, dossiers.map(demande)) : texte("Aucune demande en attente.")
       ]);
     }
-    ecran("Espace membre", p.pseudo,
+    membre("Espace membre", p.pseudo,
       message && note(message),
       element("dl", { className: "wg-grades" }, [
         element("dt", {}, "Grade MPP"), element("dd", {}, grades[p.grade]),
         element("dt", {}, "World of Tanks"), element("dd", {}, grades[p.wot])
       ]),
       p.wot < p.grade && note("Ton grade MPP reste inchangé tant que la promotion n’est pas validée."),
+      activites(p),
       demandes, groupe(secondaire("Actualiser", () => profil(), "refresh"), quitter()));
-    minuterie = setTimeout(() => {
-      window.MPPDialog.fermer(true);
-      deconnexion();
-    }, 10 * 60 * 1000);
   }
 
   window.addEventListener("pagehide", () => {

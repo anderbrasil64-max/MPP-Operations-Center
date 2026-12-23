@@ -20,13 +20,18 @@ function initialiser() {
     idle_timeout: 5,
     onnotice: () => {},
   });
-  // Seules des constantes de comptes.ts sont passées à postgres.js.
+  // Seules des requêtes définies dans le paquet serveur sont exécutées.
   // Les valeurs sont liées séparément, sans interpolation ni traces.
   const lire: Lire = async (texte, params) => await sql.unsafe(texte, params);
   return creerComptes({
     origine,
     clan,
     lire,
+    transaction: async (action) =>
+      await sql.begin(async (tx) =>
+        await action(async (texte, params) => await tx.unsafe(texte, params))
+      ),
+    secretDiscord: () => env("DISCORD_LINK_CODE_PEPPER"),
     consulter: async (...args) =>
       await consulterOvh(clan, await cleLiaison(), canal)(...args),
   });

@@ -8,6 +8,8 @@ import {
   type Transport,
 } from "./controle.ts";
 import type { consulterOvh } from "./liaison.ts";
+import { activite } from "./activites.ts";
+import type { Transaction } from "./contrats.ts";
 import { createHash, randomBytes } from "node:crypto";
 
 type Parametre = string | number | boolean | null;
@@ -20,6 +22,8 @@ type Config = {
   lire: Lire;
   consulter: Canal;
   envoyer?: Transport;
+  transaction?: Transaction;
+  secretDiscord?: () => string;
 };
 const tirage = () => randomBytes(32).toString("hex");
 const h = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -45,15 +49,15 @@ function repondre(etat: string, status = 200, extra: Ligne = {}) {
 }
 const indisponible = () => repondre("indisponible", 503);
 const refus = () => repondre("refus", 403);
-async function lireCorps(req: Request): Promise<Ligne | null> {
+async function lireCorps(req: Request, limite: number): Promise<Ligne | null> {
   const n = Number(req.headers.get("content-length") ?? 0);
   if (
-    !req.body || !Number.isSafeInteger(n) || n < 0 || n > 1024 ||
+    !req.body || !Number.isSafeInteger(n) || n < 0 || n > limite ||
     !/^application\/json(?:;\s*charset=utf-8)?$/i.test(
       req.headers.get("content-type") ?? "",
     )
   ) return null;
-  const flux = req.body.getReader(), b = new Uint8Array(1024);
+  const flux = req.body.getReader(), b = new Uint8Array(limite);
   let i = 0;
   try {
     while (true) {
@@ -88,7 +92,8 @@ export function droits(grade: number) {
   };
 }
 export function creerComptes(
-  { origine, clan, lire, consulter, envoyer }: Config,
+  { origine, clan, lire, consulter, envoyer, transaction, secretDiscord }:
+    Config,
 ) {
   if (
     !entier(clan) || !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origine)
@@ -249,6 +254,31 @@ export function creerComptes(
         droits: droits(grade),
       });
     }
+    if (route === "clan") {
+      const { etat, ...donnees } = await activite(b, {
+        transaction,
+        secretDiscord,
+        session,
+        clan,
+        lire,
+        grade: Number(a.grade),
+        revision: Number(a.revision),
+        revoir: async (n, v) =>
+          await observer(n, v, await consulter(n, "validation")),
+      });
+      if (etat === "refus") return refus();
+      if (etat === "indisponible") return indisponible();
+      const status = etat === "ok"
+        ? 200
+        : etat === "interdit"
+        ? 403
+        : etat === "invalide"
+        ? 422
+        : etat === "patience"
+        ? 429
+        : 409;
+      return repondre(String(etat), status, donnees);
+    }
     if (Number(a.grade) > 3) return refus();
     if (route === "file") {
       const dossiers = await lire(
@@ -301,7 +331,9 @@ export function creerComptes(
       }
       if (
         url.search ||
-        !["ouvrir", "moi", "file", "decider", "fermer"].includes(route) ||
+        !["ouvrir", "moi", "file", "decider", "fermer", "clan"].includes(
+          route,
+        ) ||
         req.headers.get("origin") !== siteMPP
       ) return refus();
       if (req.method === "OPTIONS") {
@@ -310,10 +342,10 @@ export function creerComptes(
       if (req.method !== "POST") return refus();
       const session = req.headers.get("x-mpp-session");
       if (route === "ouvrir" ? session !== null : !hex(session)) return refus();
-      const corps = await lireCorps(req);
+      const corps = await lireCorps(req, route === "clan" ? 8192 : 1024);
       if (
         !corps ||
-        route !== "ouvrir" &&
+        route !== "ouvrir" && route !== "clan" &&
           Object.keys(corps).sort().join(",") !==
             (route === "decider" ? "accord,dossier,revision" : "")
       ) return refus();
