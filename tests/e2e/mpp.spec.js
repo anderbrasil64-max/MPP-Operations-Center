@@ -233,7 +233,7 @@ test("connexion, protection XSS et absence de credential persiste", async ({ pag
   const consoleErrors = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
   await page.goto("/");
-  await expect(page.getByText("Alpha 0.13.0.7 - Interface MPP")).toBeVisible();
+  await expect(page.getByText("Alpha 0.13.0.8 - Interface MPP")).toBeVisible();
   const payload = "<img src=x onerror='globalThis.__xss=1'>";
   await page.getByLabel("Pseudo", { exact: true }).fill(payload);
   await page.getByLabel("Code d’accès", { exact: true }).fill("code-test-valide");

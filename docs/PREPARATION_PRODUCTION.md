@@ -1,0 +1,48 @@
+# MPP · Préparation de la mise en service
+
+**Périmètre de l’étape 9 — préparation validable, ouverture interdite.** La version de test Alpha 0.13.0.8 conserve la page publique de maintenance. Ni le site du clan ni les tâches automatiques ne sont publiés ou relancés par ce lot. Le nom du candidat, les numéros de compte et les paramètres du propriétaire restent hors Git.
+
+## Accès du propriétaire
+
+Le propriétaire dispose d’une identité Auth dédiée. Il est au-dessus du commandant dans la console privée, sans connexion Wargaming, sans présence et sans ligne dans l’effectif. Son profil de joueur reste distinct. La console de décision est uniquement testée sur des données fictives. Elle refuse de démarrer sans référence privée d’exclusion, vérifie que la fiche existe et interdit sa sélection pendant une décision. Le contrôle de session installé ne charge pas cette console.
+
+| Élément | Comportement vérifié | Limite |
+| --- | --- | --- |
+| Assistant local `direction/acces-prive.ps1` | Inscription réservée, confirmation de l’adresse, création locale du QR, code TOTP, connexion et déconnexion | Hors de Pages. Pas de mot de passe, lien, code ou jeton dans un fichier ou un argument. |
+| `mpp-direction-session` | Requête POST sans origine Web, corps JSON vide, JWT du projet, session AAL2, adresse confirmée et facteur TOTP vérifié depuis moins de 15 minutes | Réponse limitée à l’état privé, la maintenance et l’interdiction des décisions. Aucune opération sur les joueurs. |
+| Contrôle en base | Le titulaire, le facteur et l’adresse courante doivent correspondre à la configuration privée. Session, facteur, maintenance manuelle et absence d’opération sont revérifiés. | Une déconnexion, une suspension, une modification d’identité ou la levée de la maintenance bloque la vérification. |
+| Commandant | Un constat signé de clan et de grade prépare la candidature. Les reprises et la première désignation sont répétées sur une base jetable. | Ce constat ne prouve pas la possession du compte. Aucun dossier réel ni droit attribué. |
+
+### Exploitation et retour arrière
+
+1. Sur un poste privé, utiliser PowerShell 7.3 ou ultérieur en mode STA. Le mode `essai` vérifie hors ligne les vues et le QR avec les composants locaux de Node et npm. Fournir `Projet`, `EmpreinteAdresse` et un `Dossier` de suivi privé hors du dépôt. Vérifier la concordance du projet avec la configuration publique et garder cette empreinte hors du dépôt.
+2. Réserver `inscription` et `confirmation` au premier provisionnement supervisé. L’assistant attend alors le signal local `service.pret` après validation du second facteur. Ce signal n’octroie aucun droit. Le mode `connexion` réutilise le facteur déjà vérifié et lance directement le contrôle. Inspecter le dernier état après fermeture. Vérifier la révocation si le contrôle est interrompu.
+3. Dans le paquet de déploiement privé uniquement, lier l’empreinte au titulaire Auth confirmé, au facteur et à l’adresse vérifiés indépendamment. Le point d’entrée versionné est inerte sans cette configuration. Ne fournir que `index.ts`, `session.ts`, `identite.ts` et `deno.json` de `supabase/direction/`. Conserver la vérification JWT de la passerelle. Aucun secret de projet à modifier.
+4. Si le propriétaire perd son facteur, bloquer les décisions, confirmer son identité par une procédure distincte et revoir la configuration privée après récupération. Aucun ancien rôle ou compte du clan ne sert de secours. Une modification du facteur ne doit jamais provoquer de réassociation automatique.
+5. Pour retirer le contrôle, conserver la maintenance et la suspension des tâches. Après autorisation, remplacer le point d’entrée par la version inerte avec contrôle JWT, vérifier le refus anonyme et l’absence de session restante. Préserver le compte Auth et le facteur. Aucune migration à inverser.
+
+## Préparation du commandant
+
+Le candidat repéré doit se connecter lui-même à Wargaming EU. Un pseudo, un classement public et un constat de grade ne suffisent jamais pour lui attribuer une fiche. Si une ancienne fiche existe, exiger aussi sa preuve. En cas d’ambiguïté, suspendre le dossier.
+
+À partir de sa demande inactive au grade Réserviste, appliquer la [procédure du premier commandant](COMPTES_WARGAMING.md). Il faut une seule demande admissible, une preuve récente, un accord nominatif distinct du propriétaire, puis une nouvelle vérification indépendante du grade et de la révision avant toute décision. En cas d’expiration, de départ, de changement de grade ou d’erreur, arrêter. La répétition locale ne sert pas à enregistrer cet accord en production.
+
+## Ce qui reste à faire avant l’ouverture
+
+| Priorité | Contrôle de sortie | Si le contrôle échoue |
+| --- | --- | --- |
+| Sauvegarde | Confirmer la couverture et la rétention du projet actuel, y compris Auth et les nouvelles tables, et tester la reprise avec le facteur du propriétaire. La restauration de l’archive historique porte sur 13 tables. | Conserver la maintenance. Ne jamais restaurer cette archive seule par-dessus l’état actuel. |
+| Anciens accès | Rapprocher les preuves de rotation des signalements SQL historiques et de l’inventaire actuel. Vérifier les accès privilégiés et les quatre secrets de tâche sans en afficher les valeurs. | Traiter les accès non justifiés avant toute reprise. Ne réutiliser aucun ancien secret. |
+| Droits | Retirer les autorisations inutiles sur les sept fonctions historiques encore exécutables par les rôles clients. Vérifier les droits effectifs, les rôles hérités, les schémas privés et les politiques de lignes. | Tester retrait et compensation sur copie. Obtenir l’autorisation requise avant une intervention distante. |
+| Comptes | Raccorder et qualifier les routes métier, la voie privée de première désignation et l’exclusion de la fiche du propriétaire. Vérifier les onze grades, les départs et la révocation avec les sessions du nouveau parcours. | Refuser toute décision. Ne pas importer les anciens privilèges. |
+| Notifications | Qualifier le raccordement des tâches réelles aux préférences, aux rappels à H−12 et H−2 et à la reconfirmation sous 24 h. Tester les doubles appels, les erreurs et la reprise avant le premier envoi autorisé. | Garder les tâches suspendues. Examiner un envoi incertain avant toute nouvelle tentative. |
+| Publication | Obtenir une décision d’ouverture distincte. Préparer l’artefact, l’observation des logs expurgés, les tests des rôles et le retour à la maintenance. | Maintenir ou rétablir la fermeture, isoler les tâches et vérifier les sessions. |
+
+Les 16 versions répertoriées concordaient lors de la revue. La phase 06 a son historique distinct. Aucune migration dans ce lot, aucune réparation de registre ni exécution de la phase 07. Pour une future migration, appliquer [les règles de migration](MIGRATIONS.md) et la simulation liée, sans reconduire une exception passée.
+
+## Vérification reproductible
+
+- Exécuter `npm.cmd test`, les tests d’interface sur ordinateur, tablette et mobile, puis le contrôle Git des différences. Les tests de navigateur utilisent des réponses simulées.
+- Vérifier le format et le lint Deno de `supabase/direction`. Exécuter `deno check --frozen --config supabase/direction/deno.json supabase/direction/index.ts supabase/direction/console.ts`. La copie du dépôt reste fermée.
+- Sur base jetable, les scénarios de `tests/edge/direction.mjs` exécutent les lectures SQL du contrôle de session avec une identité fictive. Ils vérifient la fermeture, le changement d’adresse, l’expiration, la séparation entre l’officier et le propriétaire et les refus sur sa propre fiche. Compléter par les contrôles PostgreSQL 17 de la branche.
+- Les horloges, remises et confirmations de `tests/preproduction/repetition.mjs` et `tests/socle/remises.mjs` sont simulées. Elles ne déclenchent aucun envoi Discord.

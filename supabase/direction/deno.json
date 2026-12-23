@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "postgres": "npm:postgres@3.4.7",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.95.0"
+  },
+  "nodeModulesDir": "none"
+}

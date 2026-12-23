@@ -25,7 +25,7 @@ type Configuration = {
   facteur: string;
   clan: number;
   // Fiche personnelle exclue des décisions. Aucun compte de jeu ne sert à se connecter.
-  exclure: number | null;
+  exclure: number;
   transaction: Transaction;
   authentifier: (preuve: string, q: Lire) => Promise<Identite | null>;
   consulter: ReturnType<typeof consulterOvh>;
@@ -49,8 +49,8 @@ export function creerDirection(config: Configuration) {
   exiger(
     uuid(titulaire) && uuid(facteur) && titulaire !== facteur && positif(clan),
   );
-  exiger(exclure === null || positif(exclure));
-  const parametres = [clan, 0, exclure ?? -1];
+  exiger(positif(exclure));
+  const parametres = [clan, 0, exclure];
   async function verifier(q: Lire, preuve: string, origine?: Identite) {
     const identite = await authentifier(preuve, q);
     const t = Date.now();
@@ -66,7 +66,10 @@ export function creerDirection(config: Configuration) {
             origine.confirme === identite.confirme)),
       "refus",
     );
-    const [etat] = await q("select mpp_wg.disponible() as ok", []);
+    const [etat] = await q(
+      "select mpp_wg.disponible() and exists(select from public.joueurs where id=$1) as ok",
+      [exclure],
+    );
     exiger(etat?.ok === true, "indisponible");
     return identite;
   }

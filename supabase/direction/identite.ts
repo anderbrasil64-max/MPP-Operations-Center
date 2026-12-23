@@ -1,6 +1,9 @@
 // L'appelant fournit uniquement le vérificateur de signature du projet Auth.
 // Une session du clan, une ancienne fiche SuperAdmin et un rôle déclaré sont sans effet.
-import type { Lire } from "../wargaming/comptes.ts";
+type Lire = (
+  texte: string,
+  valeurs: (number | string | null | boolean)[],
+) => Promise<Record<string, unknown>[]>;
 type Verification = (preuve: string) => Promise<
   {
     sub: string;

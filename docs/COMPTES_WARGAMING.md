@@ -59,15 +59,15 @@ En cas d’écart, conserver le verrou et la fonction fermée. Revenir aux paque
 
 Suivre la [progression vers l’ouverture](AVANCEMENT_MPP.md).
 
-## Direction privée · Alpha 0.13.0.7
+## Direction privée · Alpha 0.13.0.8
 
 L’administrateur utilise une interface distincte dans `direction/`. Elle est exclue de la publication Pages. Le profil de joueur du propriétaire reste celui d’un officier du personnel. Aucun grade Wargaming, ancien rôle SuperAdmin, pseudo ou champ du navigateur ne peut ouvrir la console. L’administrateur ne crée aucune fiche de joueur ni ligne de présence. Il ne figure ni dans les listes ni dans les totaux.
 
-Le serveur privé dans `supabase/direction/` traite la file Discord et les décisions du propriétaire. La passerelle doit vérifier la signature du jeton Auth du projet avant de fournir ses attributs. La fonction de test fournit ce vérificateur uniquement pour des identités fictives. Le serveur compare le titulaire et le facteur réservés hors du navigateur, puis vérifie la session, le compte confirmé et un TOTP récent de niveau AAL2. Il réexamine ces preuves pendant la transaction. La console garde le moyen de session en mémoire et ferme la vue à son expiration.
+Le serveur privé dans `supabase/direction/` traite la file Discord et les décisions du propriétaire. La passerelle doit vérifier la signature du jeton Auth du projet avant de fournir ses attributs. Les tests de décision utilisent des identités fictives. La fonction privée installée vérifie la signature Auth du projet uniquement pour son contrôle de session. Le serveur compare le titulaire et le facteur réservés hors du navigateur, puis vérifie la session, le compte confirmé et un TOTP récent de niveau AAL2. Il réexamine ces preuves pendant la transaction. La console garde le moyen de session en mémoire et ferme la vue à son expiration.
 
 La connexion privée ne fait aucun appel à Wargaming. Pour une décision, seul le membre concerné est revérifié auprès d’OVHcloud. La fiche de jeu personnelle du propriétaire est exclue à partir de la configuration privée. Une panne, un changement de grade, une demande expirée ou la révocation de la session interrompent la décision. Une liaison Discord ne change ni le grade ni l’accès au site. La première désignation du commandant reste entièrement séparée.
 
-La console n'est pas déployée. Avant une exploitation réelle, provisionner séparément le titulaire et son second facteur, vérifier l’exclusion de sa fiche personnelle, raccorder la passerelle à l’authentification vérifiée et qualifier l’expiration et la déconnexion. En cas de retour arrière, garder cette passerelle fermée et rétablir les modules précédents sans rouvrir les anciennes portes d’entrée.
+La console de décision reste hors ligne. Le titulaire réservé a confirmé son adresse et activé son facteur. Le contrôle de session a accepté son accès, puis refusé sa réutilisation après déconnexion. Avant toute décision réelle, qualifier le raccordement privé et l’exclusion de sa fiche personnelle selon la [préparation de production](PREPARATION_PRODUCTION.md). En cas de retour arrière, garder cette passerelle fermée et rétablir les modules précédents sans rouvrir les anciennes portes d’entrée.
 
 ## Première désignation sous accord séparé
 

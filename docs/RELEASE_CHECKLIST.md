@@ -1,6 +1,6 @@
 # Checklist de release Alpha 0.13.0
 
-Une case non cochee reste bloquante; ne pas transformer un test prepare en test execute.
+Consulter d’abord la [préparation de production](PREPARATION_PRODUCTION.md). Les contrôles historiques ci-dessous documentent aussi l’ancien parcours. Les opérations de bootstrap et de bascule déjà effectuées ne sont pas à rejouer. Aucun ancien rôle SuperAdmin ne donne accès à la direction privée. Une vérification préparée ne vaut pas exécution.
 
 ## Revue et environnement isole
 
@@ -47,7 +47,7 @@ Une case non cochee reste bloquante; ne pas transformer un test prepare en test 
 - [ ] Dispatch Pages lance manuellement depuis `main` avec la confirmation exacte
   `DEPLOY ALPHA 0.13.0 - Security & Reliability`, les six attestations et l'accord
   de l'environnement si configure.
-- [ ] Pages publie uniquement les 21 fichiers de `site-dist/`.
+- [ ] Pages publie uniquement les 26 fichiers autorisés de `site-dist/` pour cette version, sans la direction privée.
 - [ ] Cutover `06` applique seulement apres smoke tests frontend/Edge.
 - [ ] Cron reactives un par un; maintenance quotidienne configuree et observee.
 - [ ] Nettoyage `07` laisse pour une fenetre ulterieure et une approbation distincte.
@@ -58,7 +58,7 @@ Une case non cochee reste bloquante; ne pas transformer un test prepare en test 
   usurpation refusee et Discord lie/non lie.
 - [ ] Officier: session/expiration, dashboard, joueurs, competitions, journal, aujourd'hui,
   sans-reponse et actions SuperAdmin refusees.
-- [ ] SuperAdmin: roles, Discord ID, suppression, archivage, credential et revocation.
+- [ ] Propriétaire distinct, second facteur, exclusion de sa fiche de joueur et révocation. Les anciens privilèges SuperAdmin ne sont pas repris.
 - [ ] Tables/RPC historiques refusees; privileges et RLS conformes.
 - [ ] Liaison Discord, anti-doublon, concurrence/echec partiel testes sans spam reel.
 - [ ] HTTP 200, version/cache corrects et chemins techniques 404.
