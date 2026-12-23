@@ -114,6 +114,7 @@ async function calendrier(tx, etat) {
 }
 
 async function competition(tx, etat, cle) {
+  if (!etat.coupe) return undefined;
   const { profil } = await ligne(tx, "select profil from mpp_essai.identifier($1)", cle);
   const { droits } = await ligne(tx, "select mpp_essai.droits($1) droits", cle);
   if (!droits.competitions && !droits.presence_personnelle) return undefined;
@@ -140,6 +141,7 @@ async function competition(tx, etat, cle) {
 
 async function modifierCompetition(tx, etat, cle, m) {
   if (!cle) throw rejet(403);
+  if (!etat.coupe) throw rejet(409);
   if (!Number.isSafeInteger(m.revision) || m.revision < 1 || m.revision > 2147483647) throw rejet(400);
   if (m.action === "regles") {
     verifierChamps(m, "revision ouverte discord portee");
@@ -406,10 +408,11 @@ async function actionOfficier(tx, groupe, m, cle) {
 
 export async function creerRegistre({
   avecAdministration = false, preproduction = false, fabrique = baseIntegree,
-  identites = identitesSimulees(), reprise = false, leverPause = false
+  identites = identitesSimulees(), reprise = false, leverPause = false, repetition = false
 } = {}) {
+  if (typeof repetition !== "boolean" || (repetition && !preproduction)) throw rejet(403);
   const { db, retirer } = preproduction ? await fabrique() : { db: await baseJetable() };
-  // Les deux identités sont définies ici. Les fenêtres partagent le planning
+  // Les identités fictives sont définies ici. Les fenêtres partagent le planning
   // et la file de demandes, jamais les preuves, droits ni sessions d’un joueur.
   const noms = new Map();
   function candidats(sujets) {
@@ -421,13 +424,19 @@ export async function creerRegistre({
       noms.set(bis, secondaire);
       return { jeu, bis, rang, rangBis, alias, discordSimule: nom.toLowerCase() + ".test" };
     }
-    return [candidat(0, "Alpin", 4, "Sommet", 9), candidat(1, "Aurore", 9, "Glacier", 4)];
+    const liste = [candidat(0, "Alpin", 4, "Sommet", 9), candidat(1, "Aurore", 9, "Glacier", 4)];
+    if (repetition) liste.push(candidat(2, "Guide", 3, "Balise", 9), candidat(3, "Atlas", 1, "Relief", 9),
+      candidat(4, "Boréal", 2, "Azur", 9), candidat(5, "Névé", 11, "Givre", 9));
+    return liste;
   }
-  const etat = { noms };
+  const etat = { noms, repetition, guide: null, coupe: null };
   try {
     etat.chef = await db.transaction(async tx => {
       if (reprise === true) {
         const profil = await restaurerBanc(tx, leverPause === true, etat, candidats, identites);
+        // Un profil nul passé à ouvrir créerait une session technique.
+        if (repetition) return null;
+        if (!profil) throw rejet(403);
         return ouvrir(tx, profil);
       }
       // Un registre déjà peuplé doit passer par la reprise, même si sa ligne
@@ -437,6 +446,10 @@ export async function creerRegistre({
       etat.joueurs = candidats();
       // 10 h à Paris. Les deux seuils de reconfirmation seront hors silence.
       await tx.query("select mpp_essai.avancer(instant+interval '2 hours') from mpp_essai.horloge");
+      if (repetition) {
+        await inscrireBanc(tx, identites, etat);
+        return null;
+      }
       const admin = await ouvrir(tx, null);
       etat.guide = randomUUID();
       noms.set(etat.guide, "Guide");
@@ -569,8 +582,23 @@ export async function creerRegistre({
   }
 
   function pourJoueur(indice, action) {
-    if (indice !== 0 && indice !== 1) throw rejet(400);
+    if (!Number.isInteger(indice) || indice < 0 || indice >= etat.joueurs.length) throw rejet(400);
     return executer((tx, groupe) => action(tx, groupe.joueurs[indice]), indice);
+  }
+
+  // Commande du pilote uniquement. La fonction SQL contrôle la session et
+  // le grade du joueur. Un créneau passé et trois futurs serviront au bilan.
+  async function creerCoupe(indice) {
+    etat.coupe = await pourJoueur(indice, async (tx, joueur) => {
+      if (!joueur.cle) throw rejet(403);
+      if (joueur.coupe) throw rejet(409);
+      const { id } = await ligne(tx, "select mpp_essai.creer_competition($1,'Coupe alpine'," +
+        "array[instant+interval '1 hour',instant+interval '168 hours',instant+interval '169 hours'," +
+        "instant+interval '192 hours']) id from mpp_essai.horloge", joueur.cle);
+      if (!await ligne(tx, "update mpp_continuite.banc set coupe=$1 " +
+          "where repetition and coupe is null returning singleton", id)) throw rejet(409);
+      return id;
+    });
   }
 
   let administration;
@@ -583,7 +611,8 @@ export async function creerRegistre({
     }
   }
   return {
-    joueur: onglet("cle", 0), coequipier: onglet("cle", 1), officier: onglet("chef"),
+    ...(repetition ? { clan: etat.joueurs.map((_, i) => onglet("cle", i)), creerCoupe } :
+      { joueur: onglet("cle", 0), coequipier: onglet("cle", 1), officier: onglet("chef") }),
     ...(administration ? { administration } : {}),
     ...(avecAdministration === "sur-demande"
       ? { connecterProprietaire, ...recuperation(executer, identites) } : {}),
@@ -591,12 +620,13 @@ export async function creerRegistre({
     depart: (doublon = false, indice = 0) => pourJoueur(indice, async (tx, copie) => {
       const p = await compte(tx, copie.profil);
       if (!p?.dans_clan || p.etat !== "actif") return;
-      await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
+      // En répétition, seules les présences réellement choisies sont traitées.
+      if (!repetition) await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
         "select $1, instant + make_interval(hours=>h) from mpp_essai.horloge cross join unnest(array[-1,72,96]) as t(h) " +
         "where not exists(select from mpp_essai.disponibilites d join mpp_essai.jeux j on j.sujet=d.jeu " +
         "where j.profil=$2 and d.debut=instant+make_interval(hours=>h) and d.etat<>'annulee') " +
         "on conflict do nothing", [p.sujet, copie.profil]);
-      if (doublon) await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
+      if (!repetition && doublon) await tx.query("insert into mpp_essai.disponibilites(jeu,debut) " +
         "select sujet,instant+interval '72 hours' from mpp_essai.horloge cross join mpp_essai.jeux " +
         "where profil=$1 and not principal and dans_clan on conflict do nothing", [copie.profil]);
       await ligne(tx, "select mpp_essai.depart($1)", p.sujet);

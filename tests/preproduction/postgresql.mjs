@@ -15,6 +15,7 @@ import { trousseSimulee } from "./identites.mjs";
 import { remplacerServeur, verifierRecuperation, verifierRedemarrage } from "./verification-reprise.mjs";
 import { sansProprietaire, verifierInterruption } from "./verification-interruption.mjs";
 import { verifierProprietaire } from "./proprietaire.mjs";
+import { verifierRepetition } from "./repetition.mjs";
 import { verifierNavigateurs } from "./navigateurs.mjs";
 
 function adapter(pool, controle) {
@@ -142,7 +143,7 @@ async function verifierCible(pool, database) {
   assert.ok(etat.conforme);
 }
 
-export async function verifierPostgres(database, sqlFile) {
+export async function verifierPostgres(database, sqlFile, { repetition = false } = {}) {
   const pool = ouvrirPool(database);
   const controle = mesurerTransactions(async (attente, titulaire) => {
     const [resultat] = await pool.unsafe(
@@ -161,35 +162,42 @@ export async function verifierPostgres(database, sqlFile) {
     await sqlFile("tests/preproduction/continuite.sql", database);
     await sqlFile("tests/preproduction/acces.sql", database);
     try {
-      etape = "ouverture du serveur";
-      const trousse = trousseSimulee({ reserve: true });
-      const essai = await demarrerPreproduction(async () => ({ db }), { trousse });
-      try {
-        etape = "contrôle du propriétaire et du compte joueur";
-        await verifierProprietaire(essai, db);
-        console.info("[database] MPP-PROPRIETAIRE PASS séparation, invisibilité, rotation, révocation et reprise");
-        etape = "récupération concurrente du propriétaire";
-        await verifierRecuperation(essai, db, lancer => concurrenceSecours(pool, lancer));
-        console.info("[database] MPP-REPRISE PASS perte et récupération unique sur deux connexions bloquées");
-        etape = "parcours des navigateurs";
-        await verifierNavigateurs(essai, controle);
-      } finally {
-        await essai.fermer();
+      if (repetition) {
+        etape = "répétition du clan sur effectif vide";
+        await verifierRepetition(db, { controle });
+        console.info("[database] MPP-CLAN PASS six joueurs, validation unique sur deux connexions bloquées");
+        console.info("[database] MPP-CLAN PASS douze MP simulés, pause, reprise, confirmation et expiration");
+      } else {
+        etape = "ouverture du serveur";
+        const trousse = trousseSimulee({ reserve: true });
+        const essai = await demarrerPreproduction(async () => ({ db }), { trousse });
+        try {
+          etape = "contrôle du propriétaire et du compte joueur";
+          await verifierProprietaire(essai, db);
+          console.info("[database] MPP-PROPRIETAIRE PASS séparation, invisibilité, rotation, révocation et reprise");
+          etape = "récupération concurrente du propriétaire";
+          await verifierRecuperation(essai, db, lancer => concurrenceSecours(pool, lancer));
+          console.info("[database] MPP-REPRISE PASS perte et récupération unique sur deux connexions bloquées");
+          etape = "parcours des navigateurs";
+          await verifierNavigateurs(essai, controle);
+        } finally {
+          await essai.fermer();
+        }
+        etape = "fermeture de toutes les sessions d’essai";
+        assert.equal((await pool.unsafe(
+          "select count(*)=0 as ferme from mpp_essai.sessions where not revoquee"))[0].ferme, true);
+        console.info("[database] MPP-PROPRIETAIRE PASS toutes les sessions SQL révoquées");
+        etape = "redémarrage dans un nouveau processus";
+        await verifierRedemarrage(db, trousse, () => remplacerProcessus(database, "pause"));
+        console.info("[database] MPP-REPRISE PASS nouveau processus, pause, arrêt et révocations conservées");
+        etape = "perte simultanée et interruption de la récupération";
+        await verifierInterruption(db, trousse, lancer => concurrenceSecours(pool, lancer),
+          () => remplacerProcessus(database, "confirmation"));
+        console.info("[database] MPP-COUPURE PASS réserve et reprise uniques, deux courses sur connexions bloquées");
+        console.info("[database] MPP-COUPURE PASS arrêt en confirmation, nouveau processus sans accès propriétaire");
+        etape = "vérification des bénéficiaires et du planning";
+        assert.equal((await pool.unsafe(bilan))[0].conforme, true);
       }
-      etape = "fermeture de toutes les sessions d’essai";
-      assert.equal((await pool.unsafe(
-        "select count(*)=0 as ferme from mpp_essai.sessions where not revoquee"))[0].ferme, true);
-      console.info("[database] MPP-PROPRIETAIRE PASS toutes les sessions SQL révoquées");
-      etape = "redémarrage dans un nouveau processus";
-      await verifierRedemarrage(db, trousse, () => remplacerProcessus(database, "pause"));
-      console.info("[database] MPP-REPRISE PASS nouveau processus, pause, arrêt et révocations conservées");
-      etape = "perte simultanée et interruption de la récupération";
-      await verifierInterruption(db, trousse, lancer => concurrenceSecours(pool, lancer),
-        () => remplacerProcessus(database, "confirmation"));
-      console.info("[database] MPP-COUPURE PASS réserve et reprise uniques, deux courses sur connexions bloquées");
-      console.info("[database] MPP-COUPURE PASS arrêt en confirmation, nouveau processus sans accès propriétaire");
-      etape = "vérification des bénéficiaires et du planning";
-      assert.equal((await pool.unsafe(bilan))[0].conforme, true);
     } finally {
       await sqlFile("tests/preproduction/retrait.sql", database);
     }
@@ -197,7 +205,9 @@ export async function verifierPostgres(database, sqlFile) {
     assert.ok((await pool.unsafe("select to_regrole('mpp_serveur_essai') is null as retire"))[0].retire);
     assert.ok(isDeepStrictEqual(avant, await empreintes(db)));
     await sqlFile("supabase/tests/contracts/02_no_public_table_access.sql", database);
-    console.info("[database] MPP-HTTP PASS attribution, 13 tables inchangées et rôle retiré");
+    console.info(repetition
+      ? "[database] MPP-CLAN PASS 13 tables inchangées et rôle retiré"
+      : "[database] MPP-HTTP PASS attribution, 13 tables inchangées et rôle retiré");
   } catch (e) {
     // Seuls le nom fixe de l’étape et un éventuel SQLSTATE sont journalisés.
     if (e.message?.startsWith("Échec du parcours multiconnexion · ")) throw e;

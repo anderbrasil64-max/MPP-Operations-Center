@@ -38,3 +38,11 @@ export async function verifierChaineHttp(database, sqlFile) {
   const { verifierPostgres } = await import("../../tests/preproduction/postgresql.mjs");
   await verifierPostgres(database, sqlFile);
 }
+
+// Nouvelle base vide après le parcours classique. Les dépendances du job
+// ont déjà été installées, tous les contrôles de cible restent obligatoires.
+export async function verifierRepetitionHttp(database, sqlFile) {
+  cibleHttp(database, process.env);
+  const { verifierPostgres } = await import("../../tests/preproduction/postgresql.mjs");
+  await verifierPostgres(database, sqlFile, { repetition: true });
+}

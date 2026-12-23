@@ -5,8 +5,9 @@ const ligne = async (tx, sql, valeurs) => (await tx.query(sql, valeurs)).rows[0]
 
 export async function inscrireBanc(tx, identites, etat) {
   const joueurs = etat.joueurs.map(({ jeu, bis, alias }) => ({ jeu, bis, alias }));
-  await tx.query("insert into mpp_continuite.banc(proprietaire,facteur,secours,reserve_hors_ligne,guide,coupe,joueurs) " +
-    "values($1,$2,$3,$4,$5,$6,$7::text::jsonb)", [...identites.installation(), etat.guide, etat.coupe, JSON.stringify(joueurs)]);
+  await tx.query("insert into mpp_continuite.banc(proprietaire,facteur,secours,reserve_hors_ligne,guide,coupe,joueurs,repetition) " +
+    "values($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8)",
+  [...identites.installation(), etat.guide, etat.coupe, JSON.stringify(joueurs), etat.repetition]);
 }
 
 async function verrouiller(tx) {
@@ -90,8 +91,8 @@ export function recuperation(executer, identites) {
 export async function restaurerBanc(tx, leverPause, etat, candidat, identites) {
   const h = await ligne(tx, "select pause from mpp_essai.horloge for update");
   if (h.pause && !leverPause) throw refus(409);
-  const ancrage = await ligne(tx, "select guide,coupe,joueurs from mpp_continuite.banc for update");
-  if (!ancrage) throw refus(403);
+  const ancrage = await ligne(tx, "select guide,coupe,joueurs,repetition from mpp_continuite.banc for update");
+  if (!ancrage || ancrage.repetition !== etat.repetition) throw refus(403);
   if (h.pause) await tx.query("select mpp_essai.avancer(instant,false) from mpp_essai.horloge");
   await tx.query("update mpp_essai.sessions set revoquee=true where not revoquee");
   await tx.query("update mpp_essai.preuves set expire_a=clock_timestamp() " +
@@ -99,7 +100,7 @@ export async function restaurerBanc(tx, leverPause, etat, candidat, identites) {
 
   etat.guide = ancrage.guide;
   etat.coupe = ancrage.coupe;
-  etat.noms.set(etat.guide, "Guide");
+  if (!etat.repetition) etat.noms.set(etat.guide, "Guide");
   etat.joueurs = candidat(ancrage.joueurs);
   for (const joueur of etat.joueurs) {
     // Seules les références fictives et le profil reviennent. Aucun droit
@@ -113,6 +114,8 @@ export async function restaurerBanc(tx, leverPause, etat, candidat, identites) {
       else joueur.rangBis = jeu.grade_wot;
     }
   }
+  // La répétition oblige aussi les officiers à se reconnecter personnellement.
+  if (etat.repetition) return null;
   identites.joueur("reconnexion", etat.guide);
   const chef = await ligne(tx, "select j.profil from mpp_essai.jeux j join mpp_essai.effectif e " +
     "on e.id=j.profil where j.sujet=$1 and j.principal and j.dans_clan and e.grade=3", [etat.guide]);

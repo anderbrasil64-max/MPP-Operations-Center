@@ -33,9 +33,14 @@ create table mpp_continuite.banc (
   secours bytea not null check (octet_length(secours)=32),
   reserve_hors_ligne bytea check (octet_length(reserve_hors_ligne)=32),
   etat text not null default 'actif' check (etat in ('actif','perte','double_perte','confirmation')),
-  guide uuid not null references mpp_essai.jeux(sujet),
-  coupe uuid not null references mpp_essai.competitions(id),
-  joueurs jsonb not null check (jsonb_typeof(joueurs)='array' and jsonb_array_length(joueurs)=2),
+  -- La démo classique fournit Guide et sa coupe. La répétition démarre
+  -- sans officier, sans compétition et sans session préattribuée.
+  repetition boolean not null default false,
+  guide uuid references mpp_essai.jeux(sujet),
+  coupe uuid references mpp_essai.competitions(id),
+  joueurs jsonb not null check (jsonb_typeof(joueurs)='array'),
+  check (case when repetition then guide is null and jsonb_array_length(joueurs)=6
+              else guide is not null and coupe is not null and jsonb_array_length(joueurs)=2 end),
   check (proprietaire<>facteur and proprietaire<>secours and facteur<>secours),
   check (reserve_hors_ligne is null or reserve_hors_ligne not in (proprietaire,facteur,secours))
 );

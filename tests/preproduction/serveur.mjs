@@ -69,11 +69,11 @@ async function servir(req, res, origine, sessions) {
 }
 
 export async function demarrerPreproduction(fabrique, {
-  maintenant = () => performance.now(), simuler, trousse, reprise = false, leverPause = false
+  maintenant = () => performance.now(), simuler, trousse, reprise = false, leverPause = false, repetition = false
 } = {}) {
   const identites = identitesSimulees({ maintenant, simuler, trousse });
   const registre = await creerRegistre({
-    avecAdministration: "sur-demande", preproduction: true, fabrique, identites, reprise, leverPause
+    avecAdministration: "sur-demande", preproduction: true, fabrique, identites, reprise, leverPause, repetition
   });
   const sessions = new Map();
   let origine;
@@ -190,8 +190,8 @@ export async function demarrerPreproduction(fabrique, {
 
   return {
     origine,
-    joueur: canal(registre.joueur), coequipier: canal(registre.coequipier),
-    officier: canal(registre.officier),
+    ...(repetition ? { clan: registre.clan.map(acteur => canal(acteur)), creerCoupe: registre.creerCoupe } :
+      { joueur: canal(registre.joueur), coequipier: canal(registre.coequipier), officier: canal(registre.officier) }),
     connecterProprietaire: () => piloter(connecterProprietaire),
     signalerPerte: () => declarerPerte(registre.signalerPerte),
     signalerDoublePerte: () => declarerPerte(registre.signalerDoublePerte),
