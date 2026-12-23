@@ -1,6 +1,6 @@
 {
   "name": "mpp-operations-center",
-  "version": "0.13.0-rc.6",
+  "version": "0.13.0-rc.7",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,7 @@
     "check:version": "node scripts/check-version.mjs",
     "check:migrations": "node scripts/check-migrations.mjs",
     "check:workflows": "node scripts/validate-workflows.mjs",
-    "lint": "eslint app.js supabase.js js scripts tests playwright.config.js",
+    "lint": "eslint app.js supabase.js js direction scripts tests playwright.config.js",
     "test:unit": "node --test \"tests/**/*.test.mjs\"",
     "test:unit:database-runner": "node --test tests/unit/database-runner.test.mjs",
     "test:database": "node scripts/run-database-tests.mjs",

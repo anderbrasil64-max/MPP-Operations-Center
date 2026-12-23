@@ -21,15 +21,15 @@ Cette étape prépare la reprise des fiches de `public.joueurs` en phase 06. Le 
 | 5 à 10, du renseignement à la recrue | Renseigner ses présences et demander une liaison Discord |
 | 11, réserviste validé | Demander une liaison Discord |
 
-Un rang supérieur comprend les capacités des rangs inférieurs. Aucun grade ne donne l’administration technique. Les capacités annoncées par `moi` ne remplacent jamais le contrôle serveur de chaque action métier. Ce lot expose les routes de session et de décision. Les modules métier du site restent à raccorder avant ouverture. Aucun commandant n’est initialisé automatiquement. Le premier décideur exige une procédure distincte avec vérification humaine et autorisation explicite. Seule la base jetable initialise un commandant fictif.
+Un rang supérieur comprend les capacités des rangs inférieurs. Aucun grade ne donne l’administration technique. Les capacités annoncées par `moi` ne remplacent jamais le contrôle serveur de chaque action métier. Les trois modules du clan utilisent la même session sur la branche de test. L’administrateur est au-dessus du commandant dans la hiérarchie des décisions et reste indépendant des onze grades du jeu. Aucun commandant n’est initialisé automatiquement. Le premier décideur exige une procédure distincte avec vérification humaine et autorisation explicite. Seule la base jetable initialise un commandant fictif.
 
 ## Interface de la branche de test
 
-La version Alpha 0.13.0.5 charge `js/acces-wg.mjs` et le client commun `js/client-wargaming.mjs`. Le drapeau de livraison `accesWargamingOuvert` reste désactivé. L’artefact affiche la maintenance et ne sollicite aucune route de compte. Aucune valeur d’URL ou de stockage ne l’active. La maintenance SQL et la fermeture de la fonction restent les contrôles d’accès effectifs.
+Depuis la version Alpha 0.13.0.5, l’interface charge `js/acces-wg.mjs` et le client commun `js/client-wargaming.mjs`. Le drapeau de livraison `accesWargamingOuvert` reste désactivé. L’artefact affiche la maintenance et ne sollicite aucune route de compte. Aucune valeur d’URL ou de stockage ne l’active. La maintenance SQL et la fermeture de la fonction restent les contrôles d’accès effectifs.
 
 Le parcours d’essai comprend la connexion européenne, la reprise par code, l’attente sans session, les grades MPP et WoT, la liste des subordonnés et la confirmation de chaque décision. Le code est saisi après le retour et effacé à la soumission ou à l’abandon. Le ticket reste en mémoire et ne peut être échangé qu’une fois. L’horloge du serveur gouverne son expiration. Une panne masque les données et permet de recommencer la vérification. La déconnexion retire la session de l’onglet immédiatement.
 
-Le scénario intégré dans `tests/e2e/acces-wg.spec.mjs` intercepte toutes les requêtes. Il exécute le gestionnaire HTTP des comptes et la migration existante sur une base en mémoire. Les fournisseurs Wargaming et OVHcloud sont simulés. Le banc de régression de l’ancienne interface fonctionne seulement sur la boucle locale HTTP, avec un attribut injecté par Playwright. Il n’existe aucun repli sur la connexion historique en cas d’erreur. À partir de la version suivante, les activités utilisent la même session en environnement de test.
+Le scénario intégré dans `tests/e2e/acces-wg.spec.mjs` intercepte toutes les requêtes. Il exécute le gestionnaire HTTP des comptes et la migration existante sur une base en mémoire. Les fournisseurs Wargaming et OVHcloud sont simulés. Le banc de régression de l’ancienne interface fonctionne seulement sur la boucle locale HTTP, avec un attribut injecté par Playwright. Il n’existe aucun repli sur la connexion historique en cas d’erreur. Depuis la version 0.13.0.6, les activités utilisent la même session en environnement de test.
 
 ## Activités du clan · Alpha 0.13.0.6
 
@@ -46,7 +46,7 @@ Chaque appel vérifie la session, l’état de maintenance et l’appartenance a
 
 - **Présences.** Les joueurs éligibles consultent les dates à venir autorisées par les rôles de la compétition. La saisie exige une date ouverte et des horaires proposés. Une fiche modifiée depuis sa lecture doit être rechargée. La feuille collective exclut les Réservistes, les anciens comptes sans liaison, les joueurs inactifs et les comptes techniques.
 - **Compétitions.** La création inclut le public et une première date. Le gestionnaire peut changer le nom, la description et le statut, ajouter une date et retirer une date future sans réponse ni rappel. Les configurations existantes de notification sont préservées. Les automatisations restent désactivées à la création. Ni archivage, ni suppression de compétition, ni gestion technique des comptes. Une nouvelle tentative avec la même opération et les mêmes données retourne la création d’origine.
-- **Discord.** Le code privé reste affiché dans l’onglet pour dix minutes au maximum. Seule son empreinte est enregistrée. L’interaction Discord existante vérifie la commande `/lier` et doit partager le même secret de service. Après cette preuve, un supérieur peut valider ou refuser la demande encore valide. Le serveur contrôle aussi le clan et le grade du demandeur. Aucun identifiant Discord fourni par le navigateur n’est accepté. Le commandant ne peut pas valider sa propre liaison. La procédure exceptionnelle pour son cas reste à définir séparément.
+- **Discord.** Le code privé reste affiché dans l’onglet pour dix minutes au maximum. Seule son empreinte est enregistrée. L’interaction Discord existante vérifie la commande `/lier` et doit partager le même secret de service. Après cette preuve, un supérieur peut valider ou refuser la demande encore valide. Le serveur contrôle aussi le clan et le grade du demandeur. Aucun identifiant Discord fourni par le navigateur n’est accepté. Le commandant ne peut pas valider sa propre liaison. Seul l’administrateur peut statuer sur cette demande depuis la console privée. Ce parcours est vérifié sur une base jetable.
 - **Limites.** La révocation intervient au contrôle suivant. Un échec de transport bloque l’action sans enregistrer un départ. Le bot, les messages privés, les rappels et la reconfirmation à 24 heures n’ont pas été activés par cette livraison.
 
 ### Vérifications et exploitation
@@ -58,6 +58,16 @@ Après autorisation distincte, vérifier que les sauvegardes, la version de phas
 En cas d’écart, conserver le verrou et la fonction fermée. Revenir aux paquets précédents pour le serveur et le client. Aucune modification du schéma ni suppression des dossiers ou des présences n’est nécessaire. Une transaction métier interrompue est annulée par le pilote. Une nouvelle vérification du clan peut légitimement suspendre une fiche lors d’un départ confirmé.
 
 Suivre la [progression vers l’ouverture](AVANCEMENT_MPP.md).
+
+## Direction privée · Alpha 0.13.0.7
+
+L’administrateur utilise une interface distincte dans `direction/`. Elle est exclue de la publication Pages. Le profil de joueur du propriétaire reste celui d’un officier du personnel. Aucun grade Wargaming, ancien rôle SuperAdmin, pseudo ou champ du navigateur ne peut ouvrir la console. L’administrateur ne crée aucune fiche de joueur ni ligne de présence. Il ne figure ni dans les listes ni dans les totaux.
+
+Le serveur privé dans `supabase/direction/` traite la file Discord et les décisions du propriétaire. La passerelle doit vérifier la signature du jeton Auth du projet avant de fournir ses attributs. La fonction de test fournit ce vérificateur uniquement pour des identités fictives. Le serveur compare le titulaire et le facteur réservés hors du navigateur, puis vérifie la session, le compte confirmé et un TOTP récent de niveau AAL2. Il réexamine ces preuves pendant la transaction. La console garde le moyen de session en mémoire et ferme la vue à son expiration.
+
+La connexion privée ne fait aucun appel à Wargaming. Pour une décision, seul le membre concerné est revérifié auprès d’OVHcloud. La fiche de jeu personnelle du propriétaire est exclue à partir de la configuration privée. Une panne, un changement de grade, une demande expirée ou la révocation de la session interrompent la décision. Une liaison Discord ne change ni le grade ni l’accès au site. La première désignation du commandant reste entièrement séparée.
+
+La console n'est pas déployée. Avant une exploitation réelle, provisionner séparément le titulaire et son second facteur, vérifier l’exclusion de sa fiche personnelle, raccorder la passerelle à l’authentification vérifiée et qualifier l’expiration et la déconnexion. En cas de retour arrière, garder cette passerelle fermée et rétablir les modules précédents sans rouvrir les anciennes portes d’entrée.
 
 ## Première désignation sous accord séparé
 

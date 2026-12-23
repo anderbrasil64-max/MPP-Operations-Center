@@ -74,7 +74,7 @@ export async function verifierActivitesPg(database, sqlFile) {
       });
     }
     const scenario = async (titre, fn) => { etape = titre; await fn(); };
-    await verifierActivites({ scenario, post, sessions, joueurs, lire, banc });
+    await verifierActivites({ scenario, post, sessions, joueurs, lire, banc, clan, consulter });
     etape = "course entre deux gestionnaires";
     const [c] = (await post("clan", { action: "competitions" }, sessions[1])).competitions;
     const concurrence = await Promise.all([1, 4].map(g => post("clan", {

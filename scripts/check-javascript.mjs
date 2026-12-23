@@ -11,6 +11,7 @@ async function collect(directory) {
   }
 }
 await collect("js");
+await collect("direction");
 await collect("scripts");
 
 for (const file of files) {

@@ -5,7 +5,7 @@ import type { Lire } from "./comptes.ts";
 import { exiger, journal, type Membre, type Objet } from "./contrats.ts";
 
 type Cible = { joueur: number; revision: number };
-const attente =
+export const attenteDiscord =
   ` from public.discord_link_requests r join mpp_wg.liens l on l.joueur=r.joueur_id
   join public.joueurs j on j.id=l.joueur
   where l.clan=$1 and l.etat='actif' and j.statut='Actif' and j.roles=mpp_wg.role_site(l.grade)
@@ -30,7 +30,7 @@ export async function cibleDiscord(
   );
   exiger(acteur, "refus");
   const [d] = await q(
-    "select l.joueur,l.compte,l.revision" + attente + " and r.id=$4",
+    "select l.joueur,l.compte,l.revision" + attenteDiscord + " and r.id=$4",
     [clan, grade, Number(acteur.joueur), String(b.demande)],
   );
   exiger(d, "interdit");
@@ -92,6 +92,33 @@ async function codeDiscord(
   return { etat: "ok", code, fin: Number(r.fin) };
 }
 
+// Uniquement après contrôle du décideur et verrouillage du dossier par le serveur.
+export async function appliquerDecision(
+  q: Lire,
+  joueur: number,
+  d: Objet,
+  b: Objet,
+  auteur: string,
+) {
+  if (b.accord) {
+    const [maj] = await q(
+      `update public.joueurs set discord_id=$1,discord_username=$2,
+        discord_lie_a=clock_timestamp(),derniere_modification=clock_timestamp()
+        where id=$3 and statut='Actif' and nullif(btrim(discord_id),'') is null returning id`,
+      [String(d.discord_id), String(d.discord_username ?? ""), joueur],
+    );
+    exiger(maj, "conflit");
+  }
+  const [decision] = await q(
+    `update public.discord_link_requests set statut=case when $1::boolean then 'validee' else 'refusee' end,
+      validated_by=case when $1 then $2::text end,validated_at=case when $1 then clock_timestamp() end,
+      refused_by=case when not $1 then $2::text end,refused_at=case when not $1 then clock_timestamp() end
+      where id=$3 and statut='en_attente_validation' and expires_at>clock_timestamp() returning id`,
+    [Boolean(b.accord), auteur, String(b.demande)],
+  );
+  exiger(decision, "conflit");
+}
+
 export async function discord(
   q: Lire,
   m: Membre,
@@ -102,7 +129,7 @@ export async function discord(
   if (b.action === "deciderDiscord") {
     exiger(cible && m.grade <= 3, "interdit");
     const [d] = await q(
-      "select r.discord_id,r.discord_username" + attente +
+      "select r.discord_id,r.discord_username" + attenteDiscord +
         ` and r.id=$4 and l.joueur=$5 and l.revision=$6 and l.controle>clock_timestamp()-interval '30 seconds'
         for update of r,l,j`,
       [
@@ -115,23 +142,7 @@ export async function discord(
       ],
     );
     exiger(d, "conflit");
-    if (b.accord) {
-      const [maj] = await q(
-        `update public.joueurs set discord_id=$1,discord_username=$2,
-        discord_lie_a=clock_timestamp(),derniere_modification=clock_timestamp()
-        where id=$3 and statut='Actif' and nullif(btrim(discord_id),'') is null returning id`,
-        [String(d.discord_id), String(d.discord_username ?? ""), cible.joueur],
-      );
-      exiger(maj, "conflit");
-    }
-    const [decision] = await q(
-      `update public.discord_link_requests set statut=case when $1::boolean then 'validee' else 'refusee' end,
-      validated_by=case when $1 then $2::text end,validated_at=case when $1 then clock_timestamp() end,
-      refused_by=case when not $1 then $2::text end,refused_at=case when not $1 then clock_timestamp() end
-      where id=$3 and statut='en_attente_validation' and expires_at>clock_timestamp() returning id`,
-      [Boolean(b.accord), m.pseudo, String(b.demande)],
-    );
-    exiger(decision, "conflit");
+    await appliquerDecision(q, cible.joueur, d, b, m.pseudo);
     await journal(
       q,
       m,
@@ -153,7 +164,8 @@ export async function discord(
   }
   const demandes = m.grade <= 3
     ? await q(
-      "select r.id as demande,j.pseudo,r.discord_username as nom" + attente +
+      "select r.id as demande,j.pseudo,r.discord_username as nom" +
+        attenteDiscord +
         " order by r.created_at,r.id",
       [m.clan, m.grade, m.joueur],
     )

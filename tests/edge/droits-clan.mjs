@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID, randomInt } from "node:crypto";
+import { verifierDirection } from "./direction.mjs";
 
-export async function verifierActivites({ scenario, post, sessions, joueurs, lire, banc }) {
+export async function verifierActivites({ scenario, post, sessions, joueurs, lire, banc, clan, consulter }) {
   const appeler = async (grade, action, parametres = {}) => {
     const r = await post("clan", { action, ...parametres }, sessions[grade]);
     banc.verifier();
@@ -151,4 +152,6 @@ export async function verifierActivites({ scenario, post, sessions, joueurs, lir
     await lire("update public.discord_link_requests set expires_at=clock_timestamp() where id=$1", [expire.demande]);
     assert.equal((await appeler(2, "deciderDiscord", voix(expire))).status, 403);
   });
+  await scenario("Direction privée · autorité sur le commandant, double facteur et révocation", async () =>
+    verifierDirection({ sessions, joueurs, lire, banc, clan, consulter, post }));
 }

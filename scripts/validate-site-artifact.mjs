@@ -30,7 +30,7 @@ const expected = new Set([
   "vendor/LICENSE.supabase-js.txt",
   "vendor/supabase-js-2.95.0.min.js"
 ]);
-const forbiddenPath = /(^|\/)(?:supabase|migrations|functions|\.git|\.github|tests?|scripts?|docs?|node_modules)(?:\/|$)|\.(?:sql|ts|env|bak|backup|key|pem)$/i;
+const forbiddenPath = /(^|\/)(?:direction|supabase|migrations|functions|\.git|\.github|tests?|scripts?|docs?|node_modules)(?:\/|$)|\.(?:sql|ts|env|bak|backup|key|pem)$/i;
 
 async function list(directory) {
   const result = [];

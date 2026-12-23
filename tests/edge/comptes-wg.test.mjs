@@ -442,7 +442,7 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
     joueurs[11] = nouveau;
     const sessions = [null, chef, second, officier, strateur];
     for (let grade = 5; grade <= 11; grade++) sessions[grade] = await session(joueurs[grade]);
-    await verifierActivites({ scenario, post, sessions, joueurs, lire, banc });
+    await verifierActivites({ scenario, post, sessions, joueurs, lire, banc, clan, consulter });
     await scenario(
       "Promotion soumise à un supérieur, rejet sans élévation, rétrogradation immédiate et invalidation",
       async () => {
