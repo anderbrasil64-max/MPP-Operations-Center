@@ -14,6 +14,18 @@
   PostgreSQL 17 jetable et locale. Il ne fusionne pas les fenetres `06` et `07` de la
   release reelle et ne possede aucun chemin vers une base distante.
 
+## Retrait des anciens accès clients après la liaison Wargaming
+
+Cette opération est séparée de la bascule 06 et du nettoyage 07. Elle intervient uniquement sur la phase 06 déjà en place, avec 16 tables métier protégées, aucune session active et les tâches arrêtées. Conserver les données de compte et les preuves de reprise. Aucun changement de clé ou de rôle de joueur n’est nécessaire.
+
+1. Vérifier la sauvegarde chiffrée des 16 tables et des sept séquences et répéter la restauration sur une copie sans réseau. Vérifier séparément la récupération du compte Auth.
+2. Construire un projet CLI isolé avec les 16 migrations déjà enregistrées et le seul ajout `alpha_0_13_0_fermer_rpc_historiques`. Vérifier le registre distant, la cible et la sortie de `npx.cmd supabase@latest db push --dry-run --linked`. La phase 06 déjà exécutée séparément et la phase 07 ne doivent pas apparaître.
+3. Après autorisation, retirer les droits d’exécution des clients sur les deux anciennes API et les cinq opérations de session. La transaction refuse une session en cours, une maintenance levée, un droit de colonne résiduel ou une autre fonction publique à privilèges encore appelable. Ne pas importer les anciennes autorisations.
+4. Comparer les signatures et les droits des services avant et après. Vérifier la fermeture des anciennes fonctions pour les deux rôles clients et l’intégrité des comptes. Contrôler le registre réel avant tout nouveau lot. Ne jamais relancer une migration déjà installée.
+5. Pour le contrôle privé, mettre à jour le paquet `mpp-comptes-wg` et ses modules d’activités, de permissions et de liaison Discord en gardant la vérification JWT et la maintenance. Comparer les sources installées. Vérifier le refus anonyme sur toutes les routes et l’absence d’écriture.
+
+En cas d’échec avant validation, la transaction annule le retrait. En cas d’incident après validation, garder les anciennes entrées fermées et les tâches suspendues. Rétablir uniquement le paquet privé antérieur si le nouveau contrôle échoue. Toute reprise fonctionnelle passe par une correction testée sous maintenance, sans redonner les autorisations aux anciens clients.
+
 ## Ordre obligatoire
 
 | Phase | Fichier | Objectif | Condition avant execution | Compensation |

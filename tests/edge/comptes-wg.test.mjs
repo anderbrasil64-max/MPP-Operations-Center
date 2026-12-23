@@ -12,6 +12,7 @@ import { fournisseursFictifs, origine, racine, migration, retourSigne } from "..
 import { preparerPremierCommandant } from "../preproduction/premier-commandant.mjs";
 import { activitesJetables } from "../preproduction/activites-wg.mjs";
 import { verifierActivites } from "./droits-clan.mjs";
+import { fermeture, verifierRetrait } from "../preproduction/fermeture-rpc.mjs";
 
 const alea = () => randomBytes(32).toString("hex");
 const h = (s) => createHash("sha256").update(s).digest("hex");
@@ -114,6 +115,25 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
     await lire("select mpp_maintenance.piloter('fermer')");
     await fichier(db, migration);
     await verifier();
+    await t.test("Arrêt sans maintenance ou avec un droit de colonne résiduel, sans retrait partiel", async () => {
+      const refuserLot = async () => {
+        await assert.rejects(fichier(db, fermeture), /P0001/);
+        await db.exec("rollback");
+        const [droits] = await lire(`select count(*)::int as nombre from pg_proc
+          where pronamespace='public'::regnamespace and prosecdef
+          and has_function_privilege('anon',oid,'execute')
+          and has_function_privilege('authenticated',oid,'execute')`);
+        assert.equal(droits.nombre, 7);
+      };
+      await lire("select mpp_maintenance.piloter('ouvrir')");
+      await refuserLot();
+      await lire("select mpp_maintenance.piloter('fermer')");
+      await lire("grant select(pseudo) on public.joueurs to anon");
+      await refuserLot();
+      await lire("revoke select(pseudo) on public.joueurs from anon");
+    });
+    await t.test("Fermeture de sept RPC publiques et rejeu sans changer les droits du service", async () =>
+      verifierRetrait(lire, chemin => fichier(db, chemin)));
     const scenario = async (n, f) => {
       let passe = false;
       await t.test(n, async () => {

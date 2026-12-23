@@ -8,6 +8,7 @@ import { siteMPP } from "../../supabase/wargaming/controle.ts";
 import { activitesJetables } from "./activites-wg.mjs";
 import { fournisseursFictifs, origine, racine, migration } from "./fournisseurs-wg.mjs";
 import { verifierActivites } from "../edge/droits-clan.mjs";
+import { verifierRetrait } from "./fermeture-rpc.mjs";
 
 export async function verifierActivitesPg(database, sqlFile) {
   const cible = assertSafeDatabaseTarget(process.env);
@@ -37,6 +38,8 @@ export async function verifierActivitesPg(database, sqlFile) {
       "supabase/maintenance/20261218170304_mpp_maintenance_write_guard.sql"]) await sqlFile(script, database);
     await lire("select mpp_maintenance.piloter('fermer')");
     await sqlFile(migration, database);
+    etape = "fermeture des anciens accès clients";
+    await verifierRetrait(lire, chemin => sqlFile(chemin, database));
     await lire("select mpp_maintenance.piloter('ouvrir')");
     const { clan, joueur, consulter, envoyer } = fournisseursFictifs();
     const banc = activitesJetables(db);
