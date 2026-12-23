@@ -1,4 +1,4 @@
-// Simulation locale de la seconde vérification, jamais incluse dans l'essai HTTPS.
+// Validation du contrat public clans/accountinfo avant toute décision de rang.
 // Les numéros viennent du profil signé et de la configuration du serveur.
 function objet(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);

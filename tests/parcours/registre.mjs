@@ -283,7 +283,7 @@ function titulaire(groupe, profil) {
   return cible;
 }
 
-async function actionJoueur(tx, etat, m, identites) {
+async function actionJoueur(tx, etat, m, identites, adhesion) {
   const changement = ["proposer", "reconfirmer", "conserver"].includes(m.action);
   const champs = m.action === "proposer" ? "tentative" : "";
   verifierChamps(m, changement && "dossier" in m ? champs + " dossier" : champs);
@@ -301,16 +301,20 @@ async function actionJoueur(tx, etat, m, identites) {
     await ligne(tx, "select mpp_essai.demander_retour($1,$2)", titulaire, preuve);
   } else if (m.action === "wot") {
     if (etat.preuve || (p && p.etat !== "refuse")) throw rejet(409);
-    identites.joueur("compte", etat.jeu);
+    if (adhesion) {
+      etat.rang = await adhesion.ouvrir(etat.jeu);
+    } else identites.joueur("compte", etat.jeu);
     etat.preuve = await attester(tx, "compte", etat.jeu, etat.rang);
   } else if (m.action === "inscrire") {
     if (!etat.preuve) throw rejet(409);
+    if (adhesion) await adhesion.deposer(etat.jeu, etat.rang);
     etat.profil = (await inscrire(tx, etat.preuve)).profil;
     etat.preuve = null;
   } else if (m.action === "reconnexion") {
     // Réauthentification fictive liée à ce seul onglet, après changement de révision.
     if (!p || p.etat !== "actif" || etat.cle) throw rejet(403);
-    identites.joueur("reconnexion", p.sujet);
+    if (adhesion) await adhesion.reconnecter(p.sujet, p.wot);
+    else identites.joueur("reconnexion", p.sujet);
     etat.cle = await ouvrir(tx, etat.profil);
   } else {
     if (!etat.cle) throw rejet(403);
@@ -408,8 +412,9 @@ async function actionOfficier(tx, groupe, m, cle) {
 
 export async function creerRegistre({
   avecAdministration = false, preproduction = false, fabrique = baseIntegree,
-  identites = identitesSimulees(), reprise = false, leverPause = false, repetition = false, socle
+  identites = identitesSimulees(), reprise = false, leverPause = false, repetition = false, socle, adhesion
 } = {}) {
+  if (adhesion !== undefined && (!adhesion || !preproduction || repetition || reprise || socle)) throw rejet(403);
   if (typeof repetition !== "boolean" || (repetition && !preproduction) || (socle && !repetition)) throw rejet(403);
   const { db, retirer } = preproduction ? await fabrique() : { db: await baseJetable() };
   // Les identités fictives sont définies ici. Les fenêtres partagent le planning
@@ -424,7 +429,7 @@ export async function creerRegistre({
       noms.set(bis, secondaire);
       return { jeu, bis, rang, rangBis, alias, discordSimule: nom.toLowerCase() + ".test" };
     }
-    const liste = [candidat(0, "Alpin", 4, "Sommet", 9), candidat(1, "Aurore", 9, "Glacier", 4)];
+    const liste = [candidat(0, adhesion ? "Pilote" : "Alpin", adhesion ? 11 : 4, "Sommet", 9), candidat(1, "Aurore", 9, "Glacier", 4)];
     if (repetition) liste.push(candidat(2, "Guide", 3, "Balise", 9), candidat(3, "Atlas", 1, "Relief", 9),
       candidat(4, "Boréal", 2, "Azur", 9), candidat(5, "Névé", 11, "Givre", 9));
     return liste;
@@ -457,7 +462,9 @@ export async function creerRegistre({
       const admin = await ouvrir(tx, null);
       etat.guide = randomUUID();
       noms.set(etat.guide, "Guide");
-      const preuve = await attester(tx, "compte", etat.guide, 3);
+      // Le candidat peut être officier du personnel. Le supérieur du banc
+      // de qualification est un commandant fictif distinct du candidat.
+      const preuve = await attester(tx, "compte", etat.guide, adhesion ? 1 : 3);
       const { demande, profil } = await inscrire(tx, preuve);
       await ligne(tx, "select mpp_essai.decider($1,$2,true)", admin, demande);
       await tx.query("update mpp_essai.sessions set revoquee=true where technique");
@@ -560,7 +567,7 @@ export async function creerRegistre({
           } else if (!personnel || ["valider", "refuser", "grade", "suspension", "delais"].includes(m.action)) {
             if (!cle) throw rejet(403);
             await actionOfficier(tx, groupe, m, cle);
-          } else await actionJoueur(tx, acteur, m, identites);
+          } else await actionJoueur(tx, acteur, m, identites, indice === 0 ? adhesion : undefined);
 
           let body;
           if (personnel) {

@@ -3,6 +3,8 @@ import { randomBytes, randomInt } from "node:crypto";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { controleClan } from "../preproduction/wargaming/clan.ts";
+import { preparerConstat } from "../preproduction/wargaming/adhesion.ts";
+import { qualifierInscription } from "../preproduction/wargaming/qualification.mjs";
 import {
   creerControle,
   creerPointEntree,
@@ -196,11 +198,11 @@ test("OpenID EU – pas de repli sur 1.0, de délégation ni de changement de fo
 });
 
 async function parcours(
-  { verifierMembre, verification, decouverte, age = 0 } = {},
+  { verifierMembre, verification, decouverte, age = 0, joueur } = {},
 ) {
   const ouverture = Date.now() - age;
   let instant = ouverture + age;
-  const numero = randomInt(10000000, 20000000);
+  const numero = joueur ?? randomInt(10000000, 20000000);
   const compte = "https://eu.wargaming.net/id/" + numero + "-JoueurEssai/";
   const appels = [];
   const envoyer = async (cible, options) => {
@@ -274,6 +276,45 @@ async function refuse(p, c) {
   assert.match(r.headers.get("set-cookie"), /Max-Age=0$/);
   assert.equal(await r.text(), "");
 }
+test(
+  "OpenID EU – retour signé, relevé OVH, demande, décision et nouvelle connexion",
+  { timeout: 120000 },
+  async () => {
+    const joueur = randomInt(10000000, 20000000);
+    const clan = randomInt(10000, 50000);
+    const constat = await preparerConstat(joueur, clan, Date.now(), {
+      status: "ok",
+      data: {
+        [joueur]: {
+          account_id: joueur,
+          role: "personnel_officer",
+          clan: { tag: "-MPP1", clan_id: clan },
+        },
+      },
+    });
+    const phases = [];
+    const resultat = await qualifierInscription(
+      constat,
+      async (verifierMembre, usage) => {
+        phases.push(usage);
+        const autre = await parcours({ verifierMembre, joueur: joueur + 1 });
+        await refuse(autre);
+        const p = await parcours({
+          verifierMembre,
+          joueur,
+          decouverte: () => documentEU(profilEU(p.compte)),
+        });
+        signerExtension(p.retour.searchParams);
+        const retour = await p.soumettre();
+        assert.equal(retour.status, 303);
+        assert.equal(retour.headers.get("location"), racine + "fin");
+        await refuse(p);
+      },
+    );
+    assert.equal(resultat, "valide");
+    assert.deepEqual(phases, ["compte", "reconnexion"]);
+  },
+);
 test("OpenID EU – départ sans clé ni jeton, cookie éphémère et retour fixe", async () => {
   const p = await parcours();
   assert.equal(p.demande.origin + p.demande.pathname, op);
