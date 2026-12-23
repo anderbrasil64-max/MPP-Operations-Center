@@ -6,7 +6,7 @@ import { installer, reinitialiser, enroler, rouvrir } from "../socle/parcours.mj
 import { verifierDirectionHttp } from "../socle/direction.mjs";
 import { piloteRemises } from "../socle/remises.mjs";
 
-test("Direction privée · remise à zéro, reprise, officier distinct et messages privés sur accord individuel", {
+test("Direction privée · variante historique, remise à zéro, reprise, officier distinct et accord individuel", {
   timeout: 180000
 }, async () => {
   const { db, retirer } = await baseIntegree();
@@ -15,6 +15,7 @@ test("Direction privée · remise à zéro, reprise, officier distinct et messag
   try {
     await verifierRepetition(db);
     await retirer();
+    await charger("tests/socle/variante_phase6.sql");
     await installer(db, charger);
     await reinitialiser(db);
     const direction = await enroler(db, trousse);

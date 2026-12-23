@@ -216,6 +216,12 @@ export async function verifierPostgres(database, sqlFile, { repetition = false, 
       ? "[database] MPP-CLAN PASS 13 tables inchangées et rôle retiré"
       : "[database] MPP-HTTP PASS attribution, 13 tables inchangées et rôle retiré");
     if (repetition) {
+      // Le scénario d'identité conserve la fixture d'origine.
+      if (!identite) {
+        etape = "variante historique des contraintes Discord et des horaires";
+        await sqlFile("tests/socle/variante_phase6.sql", database);
+        console.info("[database] MPP-VARIANTE PASS heure native, valeurs facultatives et demande Discord unique");
+      }
       etape = "extension fermée du verrou privé";
       await installer(db, chemin => sqlFile(chemin, database));
       console.info("[database] MPP-SOCLE PASS 36 tables, 144 refus, 5 tâches fictives");
