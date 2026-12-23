@@ -7,6 +7,7 @@ import {
 } from "../preproduction/wargaming/adhesion.ts";
 import { dossierInscription } from "../preproduction/wargaming/inscription.mjs";
 import { qualifierInscription } from "../preproduction/wargaming/qualification.mjs";
+import { demarrerPreproduction } from "../preproduction/serveur.mjs";
 
 const numero = randomInt(10000000, 20000000);
 const clan = randomInt(10000, 50000);
@@ -143,3 +144,88 @@ for (
     },
   );
 }
+
+test("Un changement de grade ou un départ en attente interdit l'activation et la reconnexion", async () => {
+  for (const phase of ["depot", "validation", "reconnexion"]) {
+    for (const echec of [null, await obtenir("commander", Date.now())]) {
+      const initial = await obtenir("personnel_officer", Date.now());
+      const dossier = dossierInscription(
+        initial,
+        Date.now,
+        async (_, etape) => etape === phase ? echec : initial,
+      );
+      const jeu = randomUUID();
+      assert.equal(await dossier.verifierMembre(numero), true);
+      assert.equal(await dossier.adhesion.ouvrir(jeu), 3);
+      if (phase === "depot") {
+        await assert.rejects(dossier.adhesion.deposer(jeu, 3), { status: 403 });
+      } else {
+        await dossier.adhesion.deposer(jeu, 3);
+        assert.equal(await dossier.verifierMembre(numero), false);
+        if (phase === "validation") {
+          await assert.rejects(dossier.adhesion.valider(jeu, 3), {
+            status: 403,
+          });
+        } else {
+          await dossier.adhesion.valider(jeu, 3);
+          assert.equal(await dossier.verifierMembre(numero + 1), false);
+        }
+      }
+      assert.equal(await dossier.verifierMembre(numero), false);
+      await assert.rejects(dossier.adhesion.reconnecter(jeu, 3), {
+        status: 403,
+      });
+      dossier.fermer();
+    }
+  }
+});
+
+test(
+  "Si le contrôle échoue, la transaction de l’officier conserve le dossier en attente",
+  { timeout: 120000 },
+  async () => {
+    const releve = await obtenir("personnel_officer", Date.now());
+    let incident = true;
+    const dossier = dossierInscription(null, Date.now, async (_, etape) => {
+      if (incident && etape === "validation") throw new Error("Indisponible");
+      return releve;
+    });
+    const banc = await demarrerPreproduction(undefined, {
+      adhesion: dossier.adhesion,
+    });
+    const { joueur, officier } = banc;
+    try {
+      assert.equal(await dossier.verifierMembre(numero), true);
+      assert.equal((await joueur.envoyer({ action: "wot" })).status, 200);
+      assert.equal((await joueur.envoyer({ action: "inscrire" })).status, 200);
+      const lire = async () =>
+        (await officier.envoyer({ action: "lire" })).body.demandes;
+      const decider = (d) =>
+        officier.envoyer({
+          action: "valider",
+          id: d.id,
+          grade: d.wot,
+          strateur: false,
+        });
+      assert.equal((await decider((await lire())[0])).status, 403);
+      const apres = (await joueur.envoyer({ action: "lire" })).body;
+      assert.equal(apres.joueur.compte, "attente");
+      assert.equal(apres.joueur.grade, 11);
+      assert.equal(
+        (await joueur.envoyer({ action: "reconnexion" })).status,
+        403,
+      );
+      assert.equal((await lire()).length, 1);
+      incident = false;
+      assert.equal((await decider((await lire())[0])).status, 200);
+      assert.equal((await lire()).length, 0);
+      assert.equal(
+        (await joueur.envoyer({ action: "reconnexion" })).status,
+        403,
+      );
+    } finally {
+      dossier.fermer();
+      await banc.fermer();
+    }
+  },
+);

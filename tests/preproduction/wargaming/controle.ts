@@ -65,13 +65,14 @@ function lireCookie(req: Request) {
 }
 
 type Transport = (url: string, options: RequestInit) => Promise<Response>;
+export type Preuve = Readonly<{ defi: string; trace: string }>;
 type Configuration = {
   origine: string;
   ouverture: number;
   maintenant?: () => number;
   envoyer?: Transport;
   // Le banc local peut brancher ici son contrôle de clan, jamais le navigateur.
-  verifierMembre?: (numero: number) => Promise<boolean>;
+  verifierMembre?: (numero: number, preuve: Preuve) => Promise<boolean>;
 };
 
 async function texteBorne(reponse: Response, max: number) {
@@ -354,7 +355,9 @@ export function creerControle(config: Configuration) {
       etape = "delai";
       exiger(actif() && maintenant() - debut < duree);
       etape = "clan";
-      if (verifierMembre) exiger(await verifierMembre(validation.numero));
+      if (verifierMembre) {
+        exiger(await verifierMembre(validation.numero, { defi, trace }));
+      }
       etape = "delai";
       exiger(actif() && maintenant() - debut < duree);
       return rediriger(racine + "fin");

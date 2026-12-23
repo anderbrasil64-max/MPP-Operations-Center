@@ -6,6 +6,11 @@ import { controleClan } from "../preproduction/wargaming/clan.ts";
 import { preparerConstat } from "../preproduction/wargaming/adhesion.ts";
 import { qualifierInscription } from "../preproduction/wargaming/qualification.mjs";
 import {
+  liaisonOvh,
+  transportOvh,
+} from "../preproduction/wargaming/liaison.ts";
+import { createHmac } from "node:crypto";
+import {
   creerControle,
   creerPointEntree,
   nomFonction,
@@ -527,4 +532,102 @@ test("OpenID EU – aucune route d'administration, aucun accès métier ni colle
     source.join("\n"),
     /console\.|service_role|createClient|access_token|application_id|\.rpc\(|\.from\(["']/i,
   );
+});
+
+function liaisonSimulee(modifier, maintenant = Date.now) {
+  const enregistrer = [];
+  const secret = randomBytes(32);
+  const mac = (sens, s) =>
+    createHmac("sha256", secret)
+      .update("mpp/v1/" + sens + "\n" + s).digest("hex");
+  const clan = randomInt(10000, 50000);
+  const relire = liaisonOvh(clan, secret.toString("hex"), async (s, preuve) => {
+    assert.equal(preuve, mac("demande", s));
+    const [etape, date, id, numero, attendu, defi, trace] = JSON.parse(s);
+    assert.equal(attendu, clan);
+    enregistrer.push({ etape, id, defi, trace });
+    const message = [id, date, numero, clan, "-MPP1", "personnel_officer"];
+    const signer = (r) => {
+      const texte = JSON.stringify(r);
+      return { texte, signature: mac("reponse", texte) };
+    };
+    return modifier ? modifier(message, signer) : signer(message);
+  }, maintenant);
+  return { relire, enregistrer };
+}
+
+test(
+  "Liaison automatisée – OpenID, dépôt, décision puis nouvelle preuve sur base jetable",
+  { timeout: 120000 },
+  async () => {
+    const joueur = randomInt(10000000, 20000000);
+    const { relire, enregistrer } = liaisonSimulee();
+    const resultat = await qualifierInscription(
+      { rang: 3 },
+      async (verifierMembre) => {
+        const p = await parcours({ verifierMembre, joueur });
+        const retour = await p.soumettre();
+        assert.equal(retour.status, 303);
+        await refuse(p);
+      },
+      { relire },
+    );
+    assert.equal(resultat, "valide");
+    assert.deepEqual(enregistrer.map((r) => r.etape), [
+      "connexion",
+      "depot",
+      "validation",
+      "reconnexion",
+    ]);
+    assert.equal(new Set(enregistrer.map((r) => r.id)).size, 4);
+    const identites = [enregistrer[0], enregistrer[3]];
+    assert.equal(new Set(identites.flatMap((r) => [r.defi, r.trace])).size, 4);
+    assert.equal(enregistrer[1].defi + enregistrer[2].trace, "");
+  },
+);
+
+test("Liaison OVH – aucun hôte arbitraire, aucun contrôle d'identité sans les deux preuves", async () => {
+  for (
+    const [h, s] of [["invalide", "site"], [
+      "cluster2.hosting.ovh.net",
+      "site.exemple",
+    ], ["cluster1.hosting.ovh.net/autre", "site"]]
+  ) {
+    assert.throws(() => transportOvh(h, s));
+  }
+  const { relire, enregistrer } = liaisonSimulee();
+  assert.equal(await relire(1, "connexion"), null);
+  const d = randomBytes(32).toString("hex");
+  assert.equal(await relire(1, "reconnexion", { defi: d, trace: d }), null);
+  assert.equal(await relire(1, "activation"), null);
+  assert.equal(await relire(-1, "depot"), null);
+  assert.equal(enregistrer.length, 0);
+});
+
+test("Liaison OVH – erreur, signature modifiée, retard, compte, rôle, clan ou requête distincts", async () => {
+  for (
+    const modifier of [
+      () => {
+        throw new Error("Hors ligne");
+      },
+      (r, signer) => ({
+        ...signer(r),
+        signature: randomBytes(32).toString("hex"),
+      }),
+      (r, signer) => ({ ...signer(r), texte: JSON.stringify([...r, "a"]) }),
+      ...[crypto.randomUUID(), 1, 0, 0, "AUTRE", "admin"].map(
+        (x, i) => (r, signer) => signer(r.with(i, x)),
+      ),
+      (r, signer) => signer([...r, 1]),
+    ]
+  ) {
+    const { relire } = liaisonSimulee(modifier);
+    assert.equal(await relire(2, "depot"), null);
+  }
+  let instant = Date.now();
+  const { relire } = liaisonSimulee((r, signer) => {
+    instant += 20000;
+    return signer(r);
+  }, () => instant);
+  assert.equal(await relire(2, "validation"), null);
 });

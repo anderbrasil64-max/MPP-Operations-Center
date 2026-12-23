@@ -1,6 +1,6 @@
 # Essai isolé de connexion Wargaming EU
 
-L’essai vérifie le retour HTTPS et l’identité publique du joueur. Il ne crée ni compte, ni session MPP, ni grade. Il ne modifie aucune table et n’appelle aucun service Discord. Les fichiers restent dans `tests/`, hors de l’artefact du site et des huit fonctions de l’application.
+L’essai vérifie le retour HTTPS et l’identité publique du joueur. Il ne crée ni compte, ni session MPP, ni grade dans l’application réelle. Il ne modifie aucune table métier et n’appelle aucun service Discord. L’installation du contrôle en direct nécessite un secret dédié dans le coffre Supabase. Les fichiers restent dans `tests/`, hors de l’artefact du site et des huit fonctions de l’application.
 
 ## Séparation des contrôles
 
@@ -20,7 +20,7 @@ Le pilote combiné utilise `essai.ts`. Le pilote `index.ts` reste réservé à l
 3. Le serveur fixe un relevé pour cinq minutes dans `adhesion.ts`. Il contrôle le rôle parmi les onze grades connus et lie le numéro du compte, le numéro du clan, le rang et la date par une empreinte salée. Cette empreinte ne prouve rien seule. Sa provenance repose sur SFTP et le déploiement contrôlé. Aucun paramètre de formulaire ne charge un relevé.
 4. Après vérification OpenID, le numéro signé doit reproduire l’empreinte du relevé. L’appartenance au clan est contrôlée à la date du relevé. Aucune inscription n’est autorisée si la fiche est absente, périmée ou incohérente. L’empreinte est une donnée pseudonymisée et ne doit pas être publiée dans le dépôt.
 
-## Parcours d’inscription isolé
+## Parcours d’inscription isolé sur relevé ponctuel
 
 Le pilote `inscription.mjs` lie la vérification à un seul dossier du banc. Le registre contrôle la validité à l’ouverture et au dépôt. La base PostgreSQL jetable crée une demande unique au grade Réserviste. Un supérieur fictif prend une décision dans un canal distinct. Une nouvelle identification est nécessaire avant la session locale. La liaison Discord est simulée et demande une deuxième décision. Le retrait du banc contrôle les empreintes des treize tables de référence.
 
@@ -33,6 +33,25 @@ Les tests automatisés couvrent la chaîne avec des réponses fictives. Pour l�
 - Contrôler `etat`, le départ vers Wargaming et le refus d’un retour sans cookie. Le titulaire valide lui-même chez Wargaming. Contrôler le statut de la requête de retour sans recopier l’URL. Les journaux de la passerelle peuvent conserver le pseudo, le numéro public et l’assertion signée. Ne jamais les joindre à un rapport.
 - Dès la fin ou l’abandon de l’essai, remplacer uniquement la fonction temporaire par une réponse vide HTTP 410 avec vérification JWT activée. Contrôler que les requêtes anonymes ne peuvent plus commencer ni poursuivre le parcours. La fermeture ne supprime pas les journaux de la passerelle.
 
+## Contrôle en direct
+
+Le pilote `direct.ts` est indépendant du relevé ponctuel. La copie du dépôt est fermée. Lors d’un essai, l’opérateur fixe l’heure UTC, le numéro du clan obtenu dans l’annuaire officiel, l’hébergement et la phase. Une reconnexion n’étend jamais la fenêtre d’essai. L’activation de cette fonction exige un accord distinct. Elle ne sert ni de point d’entrée public pour le site ni de mécanisme d’octroi de droits.
+
+- `liaison.ts` joint exclusivement le frontal HTTPS du cluster OVHcloud déclaré et vérifie son certificat. Le nom de l’hébergement virtuel doit appartenir à ce même cluster. Cette configuration ne rend pas le nom technique directement navigable en HTTPS. Les redirections, les réponses trop longues et les délais dépassés entraînent un refus.
+- Chaque requête et chaque réponse ont un code d’authentification HMAC-SHA-256 distinct. Le serveur compare le numéro de requête, la date, le compte, le clan, le tag et le rôle. Il ne revient jamais à un relevé ancien. La clé Wargaming reste sur OVHcloud. Le secret réservé à la liaison est indépendant. `coffre.ts` utilise la connexion TLS du runtime et une lecture fixe dans le coffre Supabase. Seul le contrôle sur serveur doit l’utiliser.
+- Installer `fournisseur.php` et `service.php` hors de la racine Web dans le dossier privé `mpp-clan-v1` (0700). La configuration privée (0600) contient uniquement l’identifiant d’application, le secret de liaison et le numéro du clan. Seul `entree.php` configuré pour le nom technique est installé comme `www/mpp-clan-v1/index.php`. Aucun credential dans ce fichier. Le pilote historique `ovh.php` requiert désormais `fournisseur.php` à côté de lui lorsqu’on reproduit l’ancien essai.
+- Après contrôle de l’authenticité de la requête, le serveur partage un registre d’empreintes des requêtes, des défis et des identifiants de réponse OpenID. Le verrou protège la réservation avant les appels Wargaming. Les empreintes expirent après six minutes, avec retrait à la prochaine réservation réussie. Le registre ne conserve ni numéro de compte, ni pseudonyme, ni réponse du fournisseur. Limites globales de quatre contrôles par seconde et quarante par minute. Si le verrou est indisponible ou le registre invalide, l’accès est refusé.
+- Le banc en mode direct relit le grade à la première connexion et au dépôt. Une relecture est imposée avant de confirmer la transaction de l’officier. Un échec entraîne son annulation. Une nouvelle preuve OpenID et une quatrième lecture sont nécessaires pour se reconnecter. Un changement de grade bloque ce dossier et exige une revue. La décision appartient toujours à un responsable distinct.
+- Tester avec `php -n tests/edge/ovh-liaison.php`, le contrôle PHP historique, les tests Node et Playwright, puis Deno avec le fichier `tests/preproduction/wargaming/deno.json`. Le pilote ne doit pas intégrer l’artefact Pages. La qualification réelle repose sur deux identités signées distinctes du même compte, sans lire les journaux comme preuve.
+
+### Liaison avec la base jetable lors de la qualification réelle
+
+Pour l’essai sur compte réel, seul le serveur OVHcloud reçoit les empreintes des deux preuves après vérification par Supabase. Un témoin temporaire, limité au compte attendu, écrit hors Web un reçu authentifié par phase. Le reçu contient la phase, une référence aléatoire, l’heure et le rôle. Sa signature lie aussi le numéro du compte et celui du clan, sans les inscrire dans le reçu. Le pilote local le relève par SFTP, l’efface, puis vérifie sa signature et sa fraîcheur avant de faire avancer le dossier. Les relectures du dépôt et de la validation passent directement du pilote local à OVHcloud par HTTPS. La seconde connexion passe à nouveau par Wargaming et Supabase. Le témoin, les reçus et le code d’installation sont retirés après l’essai. Le service permanent ne produit aucun de ces reçus. La machine locale n’est jamais un fournisseur d’identité pour le site.
+
+## Arrêt et remise en service
+
+Fermer d’abord le pilote Supabase avec une réponse vide 410 et la vérification JWT obligatoire. Contrôler le refus des accès anonymes et les versions des autres fonctions. Pour désactiver le service permanent, retirer uniquement son entrée Web après vérification des chemins. Conserver le registre privé jusqu’à expiration de toutes les preuves. Révoquer les clés concernées en cas de fuite. Pour une rotation, arrêter les appels, provisionner un nouveau secret de liaison dans les deux environnements par un canal protégé, puis tester le refus de l’ancienne valeur et le fonctionnement de la nouvelle. Ne jamais copier les secrets dans une commande, un compte rendu ou un dépôt.
+
 ## Conditions avant ouverture du site
 
-La protection en mémoire contre les doubles clics est locale à chaque instance. Le fournisseur doit refuser le rejeu en vérification directe. Avant tout accès réel, prévoir également une consommation atomique partagée des preuves et des défis, limiter le débit et vérifier le comportement entre instances. Le transfert SFTP ponctuel et le déclenchement vide ne conviennent pas à une inscription publique automatique. Il reste à qualifier une adresse HTTPS valide pour le service OVHcloud, à fixer durablement le numéro du clan côté serveur et à revérifier la fiche avant l’activation ou une reconnexion. Vérifier la conservation des journaux, les refus et les révocations avant un déploiement distinct.
+Le banc n’écrit pas dans les comptes réels. Avant de lever la maintenance, il reste à relier le contrôle aux transactions réelles, auditer les droits du compte de lecture du coffre, vérifier les quotas et la conservation des journaux, éprouver les refus sous charge et les révocations, puis suivre séparément le plan de migration et de déploiement. L’ouverture du site et la purge exigent une décision distincte.

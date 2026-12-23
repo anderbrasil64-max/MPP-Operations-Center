@@ -351,7 +351,7 @@ async function actionJoueur(tx, etat, m, identites, adhesion) {
   }
 }
 
-async function actionOfficier(tx, groupe, m, cle) {
+async function actionOfficier(tx, groupe, m, cle, adhesion) {
   if (m.action === "delais") {
     verifierChamps(m, "version changement confirmation conservation geler silence rappels");
     if (![m.version, m.changement, m.confirmation, m.conservation].every(v => Number.isSafeInteger(v) && v > 0 && v <= 2147483647)
@@ -407,6 +407,12 @@ async function actionOfficier(tx, groupe, m, cle) {
   } else {
     await ligne(tx, "select mpp_essai.decider($1,$2,$3,$4,$5,$6)",
       cle, d.id, accepter, m.grade ?? null, m.strateur ?? false, m.motif ?? null);
+    // La décision reste dans la transaction. Un échec du contrôle de clan
+    // annule la décision, sans consommer la phase si SQL a refusé le grade.
+    if (grade && adhesion?.valider && etat === groupe.joueurs[0]) {
+      const p = await compte(tx, etat.profil);
+      await adhesion.valider(p.sujet, p.wot);
+    }
   }
 }
 
@@ -566,7 +572,7 @@ export async function creerRegistre({
             await modifierCompetition(tx, groupe, cle, m);
           } else if (!personnel || ["valider", "refuser", "grade", "suspension", "delais"].includes(m.action)) {
             if (!cle) throw rejet(403);
-            await actionOfficier(tx, groupe, m, cle);
+            await actionOfficier(tx, groupe, m, cle, adhesion);
           } else await actionJoueur(tx, acteur, m, identites, indice === 0 ? adhesion : undefined);
 
           let body;

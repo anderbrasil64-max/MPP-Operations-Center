@@ -7,9 +7,9 @@ import { dossierInscription } from "./inscription.mjs";
 export async function qualifierInscription(
   constat,
   authentifier,
-  { refus = false } = {},
+  { refus = false, relire } = {},
 ) {
-  const dossier = dossierInscription(constat);
+  const dossier = dossierInscription(constat, Date.now, relire);
   const banc = await demarrerPreproduction(undefined, {
     adhesion: dossier.adhesion,
   });

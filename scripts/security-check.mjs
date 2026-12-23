@@ -2,7 +2,7 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
 const findings = [];
-const textExtensions = new Set([".js", ".mjs", ".ts", ".html", ".css", ".sql", ".toml", ".md", ".json", ".yml", ".yaml", ".txt", ".ps1"]);
+const textExtensions = new Set([".js", ".mjs", ".ts", ".php", ".html", ".css", ".sql", ".toml", ".md", ".json", ".yml", ".yaml", ".txt", ".ps1"]);
 const ignoredDirectories = new Set([".git", "node_modules", "site-dist", "coverage", "playwright-report", "test-results", ".temp"]);
 
 function fichierTexte(item) {
