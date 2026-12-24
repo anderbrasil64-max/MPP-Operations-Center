@@ -48,12 +48,14 @@ Quatre contrôles sont terminés. La sauvegarde des 16 tables a été restaurée
 | 2. Sauvegarde et reprise | Données et séquences vérifiées, récupération du second facteur déclarée disponible |
 | 3. Anciens accès et secrets | Permissions retirées, inventaire contrôlé, preuves de rotation à compléter avant ouverture |
 | 4. Services et rôles | Paquet privé comparé, rôles testés sur des données fictives |
-| 5. Direction et premier commandant | Connexion personnelle du candidat et accord du propriétaire à obtenir |
+| 5. Direction et premier commandant | Connexion personnelle, clan et grade vérifiés. Accord répété sur copie. Le canal de décision réel et l’accord nominatif restent à vérifier. |
 | 6. Rappels et tâches | Répétition isolée, reprise individuelle à valider |
 | 7. Livraison et retour arrière | Scénario de réouverture sans tâches répété en isolation, livraison finale à vérifier |
 | 8. Ouverture | Aucun déploiement public |
 
 L’administrateur reste distinct, invisible, au-dessus du commandant et sans dépendance à Wargaming. La connexion du candidat ne lui confère aucun droit. La nouvelle procédure d’ouverture décrite dans [les migrations](MIGRATIONS.md) n’a été exécutée que sur une copie.
+
+Le 24 décembre, le candidat a effectué lui-même le contrôle d’identité. Le contrôle temporaire a été refermé et les trois accès de test refusent à nouveau les appels anonymes. Le parcours de la console privée a été répété sur des données fictives. L’inscription normale exigera une nouvelle connexion du candidat et son dossier restera inactif jusqu’à une décision distincte du propriétaire. La jauge ne compte le contrôle 5 qu’une fois celui-ci entièrement validé.
 
 **Étape 10 · 4 contrôles sur 8**
 

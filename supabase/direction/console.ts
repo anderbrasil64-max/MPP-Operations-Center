@@ -20,6 +20,16 @@ type Identite = {
   confirme: number;
   fin: number;
 };
+type ApercuEssai = {
+  reference: string;
+  pseudo: string;
+  grade: "Commandant";
+  fin: number;
+  confirmer: (
+    choix: { accord: true; reference: string },
+    verifier: (q: Lire) => Promise<void>,
+  ) => Promise<string>;
+};
 type Configuration = {
   titulaire: string;
   facteur: string;
@@ -29,6 +39,9 @@ type Configuration = {
   transaction: Transaction;
   authentifier: (preuve: string, q: Lire) => Promise<Identite | null>;
   consulter: ReturnType<typeof consulterOvh>;
+  // Fourni exclusivement par le banc PostgreSQL en mémoire. Absent de la
+  // passerelle de session déployée et inaccessible aux paramètres du client.
+  essaiPremier?: (exclure: number) => Promise<ApercuEssai>;
 };
 const uuid = (v: unknown) =>
   typeof v === "string" &&
@@ -51,6 +64,9 @@ export function creerDirection(config: Configuration) {
   );
   exiger(positif(exclure));
   const parametres = [clan, 0, exclure];
+  let enCours: { dossier: ApercuEssai; auteur: Identite; fin: number } | null =
+    null;
+  let demandeEnCours = false;
   async function verifier(q: Lire, preuve: string, origine?: Identite) {
     const identite = await authentifier(preuve, q);
     const t = Date.now();
@@ -74,6 +90,73 @@ export function creerDirection(config: Configuration) {
     return identite;
   }
 
+  async function essai(preuve: string, b: Objet): Promise<Objet> {
+    const preparer = config.essaiPremier;
+    exiger(preparer && !demandeEnCours, "refus");
+    const lecture = b.action === "examinerPremier";
+    exiger(
+      lecture
+        ? Object.keys(b).length === 1
+        : Object.keys(b).sort().join() === "accord,action,reference" &&
+          typeof b.accord === "boolean" && uuid(b.reference),
+      "refus",
+    );
+    demandeEnCours = true;
+    try {
+      const { auteur } = await transaction(async (q) => ({
+        auteur: await verifier(q, preuve),
+      })) as { auteur: Identite };
+      if (lecture) {
+        enCours = null;
+        const dossier = await preparer(exclure);
+        const fin = Math.min(
+          dossier.fin,
+          auteur.fin,
+          auteur.confirme + validite,
+        );
+        exiger(
+          uuid(dossier.reference) && dossier.grade === "Commandant" &&
+            /^[a-z0-9_]{3,24}$/i.test(dossier.pseudo) &&
+            Number.isSafeInteger(fin) &&
+            fin > Date.now() && fin <= Date.now() + 120000,
+          "refus",
+        );
+        await transaction(async (q) => {
+          await verifier(q, preuve, auteur);
+          return {};
+        });
+        enCours = { dossier, auteur, fin };
+        return {
+          etat: "apercuEssai",
+          pseudo: dossier.pseudo,
+          reference: dossier.reference,
+          fin,
+        };
+      }
+      const vue = enCours;
+      exiger(
+        vue && vue.auteur.session === auteur.session &&
+          vue.auteur.confirme === auteur.confirme &&
+          vue.dossier.reference === b.reference,
+        "refus",
+      );
+      enCours = null;
+      if (!b.accord) return { etat: "annule" };
+      exiger(Date.now() < vue.fin, "refus");
+      const resultat = await vue.dossier.confirmer(
+        { accord: true, reference: vue.dossier.reference },
+        async (q) => {
+          await verifier(q, preuve, vue.auteur);
+          exiger(Date.now() < vue.fin, "refus");
+        },
+      );
+      exiger(resultat === "simulation_validée", "conflit");
+      return { etat: "simulationValidée" };
+    } finally {
+      demandeEnCours = false;
+    }
+  }
+
   return async function traiter(preuve: string, b: Objet): Promise<Objet> {
     try {
       exiger(
@@ -81,6 +164,9 @@ export function creerDirection(config: Configuration) {
           preuve.length <= 8192,
         "refus",
       );
+      if (b.action === "examinerPremier" || b.action === "confirmerPremier") {
+        return await essai(preuve, b);
+      }
       const lecture = b.action === "file";
       exiger(
         lecture ? Object.keys(b).length === 1 : b.action === "decider" &&
@@ -97,10 +183,18 @@ export function creerDirection(config: Configuration) {
               attenteDiscord + " order by l.grade,r.created_at,r.id",
             parametres,
           );
+          const accessible = config.essaiPremier && (await q(
+                "select not exists(select from mpp_wg.decisions where motif='validation')" +
+                  " and not exists(select from mpp_wg.liens where etat='actif')" +
+                  " and count(*)=1 and bool_and(joueur<>$2) as ok" +
+                  " from mpp_wg.liens where clan=$1 and etat='attente' and wot=1",
+                [clan, exclure],
+              ))[0]?.ok === true;
           await verifier(q, preuve, origine);
           return {
             etat: "file",
             demandes,
+            ...(accessible ? { essaiPremier: true } : {}),
             fin: Math.min(origine.fin, origine.confirme + validite),
           };
         }

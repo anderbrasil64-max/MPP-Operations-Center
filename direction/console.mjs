@@ -3,7 +3,7 @@ export function ouvrirConsole(racine, { identifier, requete, fermer }) {
   const conteneur = document.createElement("section");
   conteneur.className = "direction";
   racine.replaceChildren(conteneur);
-  let canal, minuterie, revision = 0;
+  let canal, minuterie, echeance, revision = 0;
   let attente = false;
   function texte(tag, valeur) {
     const n = document.createElement(tag);
@@ -28,10 +28,44 @@ export function ouvrirConsole(racine, { identifier, requete, fermer }) {
     attente = false;
     canal = undefined;
     clearTimeout(minuterie);
+    clearTimeout(echeance);
     if (ancienne) Promise.resolve().then(() => fermer(ancienne)).catch(() => {});
     vue("Accès administrateur", texte("p", message), bouton("Vérifier mon identité", connexion));
   }
   const quitter = () => bouton("Fermer ma session privée", () => terminer());
+  async function examinerPremier() {
+    if (attente || !canal) return;
+    attente = true;
+    const tour = revision;
+    vue("Vérification du commandant", quitter());
+    try {
+      const d = await requete(canal, { action: "examinerPremier" });
+      if (tour !== revision) return;
+      if (d.etat !== "apercuEssai" || typeof d.pseudo !== "string" ||
+          !/^[a-z0-9_]{3,24}$/i.test(d.pseudo) || typeof d.reference !== "string" ||
+          !Number.isSafeInteger(d.fin) || d.fin <= Date.now() || d.fin > Date.now() + 120000) {
+        throw Error();
+      }
+      let traite = false;
+      const repondre = (accord) => {
+        if (traite || attente || tour !== revision) return;
+        traite = true;
+        clearTimeout(echeance);
+        const expire = Date.now() >= d.fin;
+        return charger({ action: "confirmerPremier", reference: d.reference, accord: accord && !expire }, expire);
+      };
+      vue("Premier commandant", texte("p", "Simulation sur une copie · Aucun droit réel"),
+        texte("h2", d.pseudo),
+        texte("p", "Commandant du clan vérifié. Sa fiche MPP est actuellement inactive au grade Réserviste."),
+        texte("p", "La confirmation revérifie son grade. Il devra se reconnecter pour accéder au site. Il ne recevra aucun droit administrateur."),
+        texte("p", "Si le délai de deux minutes expire, reprends la vérification."),
+        bouton("Annuler", () => repondre(false)),
+        bouton("Confirmer la simulation pour " + d.pseudo, () => repondre(true)), quitter());
+      echeance = setTimeout(() => repondre(false), Math.max(0, d.fin - Date.now()));
+    } catch {
+      if (tour === revision) terminer("Aucun dossier vérifiable. Contrôle la connexion du candidat puis réessaie.");
+    } finally { if (tour === revision) attente = false; }
+  }
   function confirmer(d, accord) {
     const action = accord ? "Valider" : "Refuser";
     vue(action + " la liaison Discord ?", texte("h2", d.pseudo),
@@ -54,11 +88,16 @@ export function ouvrirConsole(racine, { identifier, requete, fermer }) {
     avis.setAttribute("role", "status");
     vue("Liaisons Discord", texte("p", "Administrateur · Double authentification vérifiée"), avis,
       liste.childNodes.length ? liste : texte("p", "Aucune demande à traiter."),
-      bouton("Actualiser", () => charger()), quitter());
+      bouton("Actualiser", () => charger()),
+      ...(r.essaiPremier === true ? [
+        texte("h2", "Premier commandant"),
+        texte("p", "Simulation sur une copie, indépendante des demandes Discord."),
+        bouton("Examiner le dossier du commandant", examinerPremier)
+      ] : []), quitter());
     clearTimeout(minuterie);
     minuterie = setTimeout(() => terminer("Session expirée."), Math.min(900000, r.fin - Date.now()));
   }
-  async function charger(decision) {
+  async function charger(decision, expire = false) {
     if (attente || !canal) return;
     attente = true;
     const tour = revision;
@@ -68,8 +107,14 @@ export function ouvrirConsole(racine, { identifier, requete, fermer }) {
       if (decision) {
         const rep = await requete(canal, decision);
         if (tour !== revision) return;
-        if (rep.etat !== "ok") throw Error();
-        message = decision.accord ? "Liaison validée." : "Liaison refusée.";
+        if (decision.action === "confirmerPremier") {
+          if (rep.etat !== (decision.accord ? "simulationValidée" : "annule")) throw Error();
+          message = decision.accord ? "Simulation réussie. Aucun droit réel attribué." :
+            expire ? "Dossier expiré. Vérifie à nouveau le candidat." : "Simulation annulée.";
+        } else {
+          if (rep.etat !== "ok") throw Error();
+          message = decision.accord ? "Liaison validée." : "Liaison refusée.";
+        }
       }
       const r = await requete(canal, { action: "file" });
       if (tour !== revision) return;

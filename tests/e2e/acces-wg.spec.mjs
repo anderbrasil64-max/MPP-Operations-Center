@@ -225,6 +225,69 @@ test("Navigation des onze grades et limites même si les droits affichés sont t
   expect(suivi.erreurs).toEqual([]);
 });
 
+async function confirmerDepuisDirection(page, parametres, chef) {
+  const { simulationDirection } = await import("../preproduction/direction-jetable.mjs");
+  const { lire } = parametres;
+  const direction = await simulationDirection(parametres);
+  const prive = await page.context().newPage();
+  const origine = "https://direction.invalid/";
+  const erreurs = [];
+  try {
+    await prive.route("**/*", async r => {
+      const url = r.request().url();
+      if (url === origine) return r.fulfill({ contentType:"text/html", body:
+        '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Accès privé MPP</title><link rel="stylesheet" href="/console.css"></head><body><main></main></body></html>' });
+      for (const f of ["console.css", "console.mjs"]) if (url === origine+f)
+        return r.fulfill({ contentType: f.endsWith(".css") ? "text/css" : "text/javascript", body: await readFile("direction/"+f) });
+      erreurs.push("requête inattendue");
+      return r.abort();
+    });
+    await prive.goto(origine);
+    await prive.addScriptTag({ path: axe });
+    // L'identité et la base restent dans le processus du test. La page ne
+    // reçoit que les réponses destinées à l'interface et une référence brève.
+    await prive.exposeFunction("controleDirectionJetable", direction.appeler);
+    await prive.evaluate(async () => {
+      const { ouvrirConsole } = await import("/console.mjs");
+      let ouvert;
+      ouvrirConsole(document.querySelector("main"), {
+        identifier: async () => (ouvert = Object.freeze({})),
+        fermer: async () => { ouvert = undefined; },
+        requete: async (canal, b) => {
+          if (!ouvert || ouvert !== canal) throw Error();
+          return window.controleDirectionJetable(b);
+        }
+      });
+    });
+    const examiner = bouton(prive, "Examiner le dossier du commandant");
+    const confirmer = bouton(prive, "Confirmer la simulation pour " + chef.nom);
+    await bouton(prive, "Vérifier mon identité").click();
+    await examiner.click();
+    await expect(titre(prive, chef.nom)).toBeVisible();
+    await expect(prive.getByText("Simulation sur une copie · Aucun droit réel")).toBeVisible();
+    await verifierVue(prive);
+    await bouton(prive, "Annuler").click();
+    await expect(prive.getByText("Simulation annulée.")).toBeVisible();
+    expect(await lire("select grade,etat from mpp_wg.liens where compte=$1", [chef.n]))
+      .toEqual([{ grade: 11, etat: "attente" }]);
+    await examiner.click();
+    await confirmer.focus();
+    await prive.keyboard.press("Enter");
+    await expect(prive.getByText("Simulation réussie. Aucun droit réel attribué.")).toBeVisible();
+    await expect(examiner).toHaveCount(0);
+    expect(await lire("select grade,etat from mpp_wg.liens where compte=$1", [chef.n]))
+      .toEqual([{ grade: 1, etat: "actif" }]);
+    expect(await lire("select 1 from app_private.sessions where revoque_a is null")).toEqual([]);
+    await bouton(prive, "Fermer ma session privée").click();
+    await expect(prive.getByText("Session privée fermée.")).toBeVisible();
+    expect(await prive.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+    expect(erreurs).toEqual([]);
+  } finally {
+    await prive.close();
+    await direction.fermer();
+  }
+}
+
 test("Du navigateur au schéma MPP, reprise, premier commandant, décision et départ", async ({ page }) => {
   test.setTimeout(120000);
   const { baseJetableVide, fichier, reconstruirePhaseSix } = await import("../preproduction/base.mjs");
@@ -287,9 +350,9 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     await officier.goto(site);
     await connecter(officier).click();
     await expect(titre(officier, "En attente de validation")).toBeVisible();
-    const dossier = await preparerPremierCommandant({ db, clan, consulter });
-    expect(dossier.pseudo).toBe(chef.nom);
-    await dossier.confirmer({ accord: true, reference: dossier.reference });
+    const [profilPrive] = await lire("select id from public.joueurs where pseudo=$1", [membre.nom]);
+    await confirmerDepuisDirection(page, { db, lire, banc, clan, consulter, exclure: Number(profilPrive.id) }, chef);
+    await expect(titre(officier, "En attente de validation")).toBeVisible();
     await bouton(officier, "Retour à l’accueil").click();
     await connecter(officier).click();
     await bouton(officier, "Valider " + membre.nom).click();

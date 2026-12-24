@@ -35,6 +35,7 @@ test("La console privée se connecte sans compte de jeu et décide pour le comma
   });
   const bouton = name => page.getByRole("button",{name,exact:true});
   await bouton("Vérifier mon identité").click();
+  await expect(bouton("Examiner le dossier du commandant")).toHaveCount(0);
   await expect(page.getByText("Commandant du clan")).toBeVisible();
   await expect(page.getByText("Discord · Aile <bleue>")).toBeVisible();
   await expect(page.getByText(/Wargaming|Mes présences/)).toHaveCount(0);
@@ -51,4 +52,44 @@ test("La console privée se connecte sans compte de jeu et décide pour le comma
   await expect(page.getByText("Liaisons Discord")).toHaveCount(0);
   expect(await page.evaluate(()=>[sessionStorage.length,localStorage.length])).toEqual([0,0]);
   expect(demandes).toEqual([]);
+});
+
+test("Une proposition expirée se ferme sans approbation", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/*", async r => {
+    const url = r.request().url();
+    if (url === "https://direction.invalid/") return r.fulfill({ contentType:"text/html", body:
+      '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Accès privé MPP</title></head><body><main></main></body></html>' });
+    if (url === "https://direction.invalid/console.mjs") return r.fulfill({
+      contentType:"text/javascript", body:await readFile("direction/console.mjs")
+    });
+    return r.abort();
+  });
+  await page.goto("https://direction.invalid/");
+  const decisions = [];
+  await page.exposeFunction("noterChoixFictif", accord => { decisions.push(accord); });
+  await page.evaluate(async () => {
+    const { ouvrirConsole } = await import("/console.mjs");
+    ouvrirConsole(document.querySelector("main"), {
+      identifier: async () => Object.freeze({}),
+      fermer: async () => {},
+      requete: async (_, b) => {
+        if (b.action === "file") return { etat:"file", fin:Date.now()+600000, demandes:[], essaiPremier:true };
+        if (b.action === "examinerPremier") return {
+          etat:"apercuEssai", pseudo:"Exemple_01", reference:crypto.randomUUID(), fin:Date.now()+120000
+        };
+        if (b.action !== "confirmerPremier") throw Error();
+        await window.noterChoixFictif(b.accord);
+        return { etat:"annule" };
+      }
+    });
+  });
+  const cliquer = name => page.getByRole("button", { name, exact:true }).click();
+  await cliquer("Vérifier mon identité");
+  await cliquer("Examiner le dossier du commandant");
+  await expect(page.getByRole("heading", { name:"Exemple_01" })).toBeVisible();
+  await page.clock.fastForward(120001);
+  await expect(page.getByText("Dossier expiré. Vérifie à nouveau le candidat.")).toBeVisible();
+  await expect(page.getByText("Exemple_01")).toHaveCount(0);
+  expect(decisions).toEqual([false]);
 });

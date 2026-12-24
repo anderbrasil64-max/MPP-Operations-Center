@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { identiteJetable } from "../preproduction/direction-jetable.mjs";
 import { creerDirection } from "../../supabase/direction/console.ts";
 import { fournisseurDirection } from "../../supabase/direction/identite.ts";
 import { creerVerification } from "../../supabase/direction/session.ts";
@@ -7,24 +8,9 @@ import { origine } from "../preproduction/fournisseurs-wg.mjs";
 
 export async function verifierDirection({ sessions, joueurs, lire, banc, clan, consulter, post }) {
   // Cette base jetable a déjà validé les onze grades et les demandes signées fictives.
-  const [base] = await lire("select current_database() ~ '^mpp_maintenance_[0-9]+_[a-f0-9]{10}$' " +
-    "and to_regnamespace('supabase_migrations') is null and to_regnamespace('auth') is null as ok");
-  assert.ok(base.ok);
-  const titulaire=randomUUID(), facteur=randomUUID(), session=randomUUID();
-  const ticket=randomBytes(48).toString("base64url");
+  const { titulaire, facteur, ticket, adresse, claims, fermer } = await identiteJetable(lire);
   const [ancien]=await lire("select count(*)::int as nb from public.joueurs");
   const [officier]=await lire("select joueur from mpp_wg.liens where compte=$1",[joueurs[3].n]);
-  await lire("create schema auth");
-  await lire("create table auth.users(id uuid, email_confirmed_at timestamptz, is_anonymous boolean, deleted_at timestamptz, banned_until timestamptz, email text)");
-  await lire("create table auth.sessions(id uuid,user_id uuid,factor_id uuid,aal text,created_at timestamptz,not_after timestamptz)");
-  await lire("create table auth.mfa_factors(id uuid,user_id uuid,factor_type text,status text,last_challenged_at timestamptz)");
-  await lire("create table auth.mfa_amr_claims(session_id uuid,authentication_method text,updated_at timestamptz)");
-  const adresse="direction@example.invalid";
-  await lire("insert into auth.users values($1,now(),false,null,null,$2)",[titulaire,adresse]);
-  await lire("insert into auth.sessions values($1,$2,$3,'aal2',now()-interval '1 minute',null)",[session,titulaire,facteur]);
-  await lire("insert into auth.mfa_factors values($1,$2,'totp','verified',now())",[facteur,titulaire]);
-  await lire("insert into auth.mfa_amr_claims values($1,'totp',now())",[session]);
-  const claims={sub:titulaire,session_id:session,aal:"aal2",aud:"authenticated",iss:origine+"/auth/v1",exp:Math.floor(Date.now()/1000)+900};
   // Exécuter les deux lectures de la passerelle sur la base jetable. Seule
   // la vérification de signature Auth est simulée. La console reste séparée.
   const repere=createHash("sha256").update(["mpp-direction-v1",titulaire,facteur,adresse].join(":")).digest("hex");
@@ -104,6 +90,5 @@ export async function verifierDirection({ sessions, joueurs, lire, banc, clan, c
   assert.equal(resultat.grade,1);
   await lire("update auth.mfa_factors set status='unverified'");
   assert.equal((await ouvrir()).etat,"refus");
-  await lire("drop table auth.mfa_amr_claims, auth.mfa_factors, auth.sessions, auth.users");
-  await lire("drop schema auth");
+  await fermer();
 }

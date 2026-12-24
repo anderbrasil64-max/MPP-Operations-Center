@@ -80,6 +80,16 @@ Le commandant du clan vérifié par Wargaming est le seul candidat possible. Le 
 
 Le code de répétition `tests/preproduction/premier-commandant.mjs` accepte seulement une base PGlite jetable. Il est exclu du site et de la fonction. Il ne contient aucun moyen de recueillir ou de vérifier un accord humain en production. Une mise en service exigera un canal privé authentifié, une revue de la procédure et un accord explicite sur le candidat réel.
 
+### Répétition depuis la console privée · Alpha 0.13.0.10
+
+L’essai du candidat sur Wargaming EU a confirmé son identité, son clan et son grade via OVHcloud. Le contrôle d’essai a été refermé immédiatement après. Cette vérification sans inscription ne peut pas être réutilisée comme preuve dans un futur dossier.
+
+Dans le banc de test, `tests/preproduction/direction-jetable.mjs` fournit une identité fictive et le seul raccordement à la répétition. La console affiche le pseudo et demande un accord explicite sur une copie. Le navigateur ne choisit ni la cible, ni le grade, ni la fiche personnelle à exclure. La référence est liée à la session et à la vérification du second facteur. Elle expire au plus tard au premier des délais de session, de preuve du joueur ou de confirmation. Une annulation ou un accord consomme cette référence. Aucun envoi Discord.
+
+Les contrôles d’identité du propriétaire sont répétés dans la transaction avant et après les écritures simulées. Une perte de session, une panne, un changement de titulaire, de preuve, de dossier ou de grade empêche la nomination. L’interface de décision reste hors de Pages. La passerelle privée installée accepte uniquement la vérification de session. Le serveur réel devra assurer l’usage unique entre instances et revérifier l’identité dans la transaction. Ne jamais déployer le banc jetable.
+
+Pour répéter le parcours, exécuter `npm.cmd test` puis `npm.cmd run test:e2e`. Vérifier l’annulation depuis la console, l’approbation au clavier, l’absence de session joueur créée par la décision et la reconnexion du commandant avant toute action.
+
 Aucune migration nouvelle. Pour annuler cette version d’interface, retirer le changement sur la branche de test et conserver la page publique de maintenance. Laisser fermés la fonction, la base et les tâches. La compensation SQL du lot précédent n’est pas nécessaire pour revenir sur le seul changement de client.
 
 ## Historique de la mise en place privée du 23 décembre 2026

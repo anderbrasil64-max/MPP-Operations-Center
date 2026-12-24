@@ -10,6 +10,7 @@ import { creerComptes, droits } from "../../supabase/wargaming/comptes.ts";
 import { siteMPP } from "../../supabase/wargaming/controle.ts";
 import { fournisseursFictifs, origine, racine, migration, retourSigne } from "../preproduction/fournisseurs-wg.mjs";
 import { preparerPremierCommandant } from "../preproduction/premier-commandant.mjs";
+import { simulationDirection } from "../preproduction/direction-jetable.mjs";
 import { activitesJetables } from "../preproduction/activites-wg.mjs";
 import { verifierActivites } from "./droits-clan.mjs";
 import { fermeture, ouvertureSansTaches, verifierRetrait } from "../preproduction/fermeture-rpc.mjs";
@@ -274,6 +275,68 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         await assert.rejects(confirmer(gele), /Désignation impossible/);
         await lire("select mpp_maintenance.piloter('ouvrir')");
         assert.equal((await profil(commandant)).statut, "Inactif");
+      },
+    );
+    await scenario(
+      "Console séparée, exclusion personnelle, annulation et refus de réutiliser une décision",
+      async () => {
+        const personnel = Number((await profil(adjoint)).id);
+        const parametres = { db, lire, banc, clan, consulter };
+        const examiner = { action: "examinerPremier" };
+        const soi = await simulationDirection({ ...parametres, exclure: Number((await profil(commandant)).id) });
+        assert.notEqual((await soi.appeler(examiner)).etat, "apercuEssai");
+        await soi.fermer();
+        const { appeler, sansEssai, sansPreuve, fermer } = await simulationDirection({ ...parametres, exclure: personnel });
+        try {
+          assert.equal((await sansEssai(examiner)).etat, "refus");
+          assert.equal((await sansPreuve(examiner)).etat, "refus");
+          assert.equal((await appeler({ ...examiner, pseudo: adjoint.nom })).etat, "refus");
+          assert.equal((await appeler({ action: "file" })).essaiPremier, true);
+          const d = await appeler(examiner);
+          assert.equal(d.etat, "apercuEssai");
+          assert.equal(d.pseudo, commandant.nom);
+          assert.deepEqual(Object.keys(d).sort(), ["etat","fin","pseudo","reference"]);
+          const choix = { action: "confirmerPremier", reference: d.reference, accord: true };
+          assert.equal((await sansPreuve(choix)).etat, "refus");
+          assert.equal((await appeler({ ...choix, grade: 1 })).etat, "refus");
+          assert.equal((await appeler({ ...choix, accord: false })).etat, "annule");
+          assert.equal((await appeler(choix)).etat, "refus");
+          const nouveau = await appeler(examiner);
+          assert.equal((await appeler(choix)).etat, "refus");
+          commandant.rang = 2;
+          const change = { ...choix, reference: nouveau.reference };
+          assert.notEqual((await appeler(change)).etat, "simulationValidée");
+          commandant.rang = 1;
+          assert.equal((await appeler(change)).etat, "refus");
+          assert.equal((await profil(commandant)).grade, 11);
+        } finally {
+          commandant.rang = 1;
+          await fermer();
+        }
+      },
+    );
+    await scenario(
+      "Révocation du second facteur pendant la dernière vérification du commandant",
+      async () => {
+        let lectures = 0;
+        const { appeler, fermer } = await simulationDirection({
+          db, lire, banc, clan, exclure: Number((await profil(adjoint)).id),
+          consulter: async (...args) => {
+            if (++lectures === 2) await lire("update auth.mfa_factors set status='unverified'");
+            return consulter(...args);
+          }
+        });
+        try {
+          const examen = await appeler({ action: "examinerPremier" });
+          assert.equal(examen.etat, "apercuEssai");
+          const rep = await appeler({ action: "confirmerPremier", reference: examen.reference, accord: true });
+          assert.equal(lectures, 2);
+          assert.equal(rep.etat, "refus");
+          assert.equal((await profil(commandant)).statut, "Inactif");
+          assert.equal((await une("select count(*)::int n from mpp_wg.decisions where motif='validation'")).n, 0);
+        } finally {
+          await fermer();
+        }
       },
     );
     await scenario(
