@@ -18,7 +18,7 @@ test("Rappels privés et reconfirmation sur une base jetable", async () => {
     await fichier(db, migration);
     await verifier();
     await fichier(db, fermeture);
-    await fichier(db, "supabase/postdeploy-migrations/20261224014200_alpha_0_13_0_notifications_privees.sql");
+    await fichier(db, "supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
     await assert.rejects(db.exec("delete from mpp_wg.remises where false"), {code:"PT503"});
     await fichier(db, ouvertureSansTaches);
     await scenario(db);

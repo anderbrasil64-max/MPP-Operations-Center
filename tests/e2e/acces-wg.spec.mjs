@@ -54,8 +54,8 @@ async function simuler(page, ouvert = true, serviceLocal = null) {
       const type = types[extname(nom)];
       if (!type || !/^[a-zA-Z0-9_./-]+$/.test(nom) || nom.includes("..")) return route.abort();
       let body = await contenu(nom);
-      if (ouvert && nom === "js/config.js") {
-        body = config.replace("accesWargamingOuvert: false", "accesWargamingOuvert: true");
+      if (!ouvert && nom === "js/config.js") {
+        body = config.replace("accesWargamingOuvert: true", "accesWargamingOuvert: false");
       }
       return route.fulfill({ contentType: type, body });
     }
@@ -107,7 +107,18 @@ async function simuler(page, ouvert = true, serviceLocal = null) {
   return suivi;
 }
 
-test("Le site livré reste fermé et ne lance aucun appel de compte", async ({ page }) => {
+test("La version à livrer laisse le choix au joueur sans démarrer de connexion automatique", async ({ page }) => {
+  const suivi = await simuler(page);
+  await page.goto(site);
+  await expect(connecter(page)).toBeEnabled();
+  await expect(reprendre(page)).toBeEnabled();
+  await expect(page.getByText(/Maintenance en cours/)).toHaveCount(0);
+  await verifierVue(page);
+  expect(suivi.appels).toEqual([]);
+  expect(suivi.erreurs).toEqual([]);
+});
+
+test("Le repli en maintenance bloque la connexion et les appels de compte", async ({ page }) => {
   const suivi = await simuler(page, false);
   await page.goto(site + "?ouvrir=1#mpp-wg=refus");
   await expect(connecter(page)).toBeDisabled();
@@ -310,7 +321,7 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     await verifier();
     const { fermeture, ouvertureSansTaches } = await import("../preproduction/fermeture-rpc.mjs");
     await fichier(db, fermeture);
-    await fichier(db, "supabase/postdeploy-migrations/20261224014200_alpha_0_13_0_notifications_privees.sql");
+    await fichier(db, "supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
     await fichier(db, ouvertureSansTaches);
     await lire("insert into public.joueurs(pseudo,roles,statut,code_acces_hash) " +
       "values($1,'SuperAdmin','Actif',app_private.credential_hash($2))", [membre.nom, ancien]);
