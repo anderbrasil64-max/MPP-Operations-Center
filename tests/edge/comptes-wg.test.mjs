@@ -10,7 +10,8 @@ import { creerComptes, droits } from "../../supabase/wargaming/comptes.ts";
 import { siteMPP } from "../../supabase/wargaming/controle.ts";
 import { fournisseursFictifs, origine, racine, migration, retourSigne } from "../preproduction/fournisseurs-wg.mjs";
 import { preparerPremierCommandant } from "../preproduction/premier-commandant.mjs";
-import { simulationDirection } from "../preproduction/direction-jetable.mjs";
+import { identiteJetable, simulationDirection } from "../preproduction/direction-jetable.mjs";
+import { creerDecisions, passerellePrivee } from "../../supabase/direction/decisions.ts";
 import { activitesJetables } from "../preproduction/activites-wg.mjs";
 import { verifierActivites } from "./droits-clan.mjs";
 import { fermeture, ouvertureSansTaches, verifierRetrait } from "../preproduction/fermeture-rpc.mjs";
@@ -314,6 +315,51 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
           await fermer();
         }
       },
+    );
+    await scenario(
+      "Direction Windows · authentification, exclusion, accord à usage unique et annulation entre processus",
+      async () => {
+        const id = await identiteJetable(lire);
+        const etiquette = async j => h(["mpp-exclusion-v1", (await profil(j)).id, j.nom.toLowerCase()].join(":"));
+        const config = {
+          origine, clan, consulter, transaction: banc.config.transaction,
+          reserve:h(["mpp-direction-v1",id.titulaire,id.facteur,id.adresse].join(":")),
+          exclusion:await etiquette(adjoint), verifier:async p=>p===id.ticket?id.claims:null
+        };
+        const requete = (b, options={})=>creerDecisions({...config,...options})(id.ticket,b);
+        const examiner = {action:"examinerPremier"};
+        try {
+          assert.equal((await requete(examiner,{reserve:alea()})).etat,"refus");
+          assert.equal((await requete(examiner,{exclusion:await etiquette(commandant)})).etat,"refus");
+          assert.equal((await requete({...examiner,grade:1})).etat,"refus");
+          const route = passerellePrivee({...config,verifier:async()=>id.claims});
+          const lireFile = async (entetes={}) => route(new Request(origine+"/functions/v1/mpp-direction-session/direction",{
+            method:"POST",body:'{"action":"file"}',headers:{"content-type":"application/json","content-length":"17",
+              authorization:"Bearer "+id.ticket+".a.b",...entetes}
+          }));
+          assert.equal((await lireFile({origin:siteMPP})).status,403);
+          assert.equal((await lireFile({cookie:"interdit"})).status,403);
+          assert.equal((await lireFile({"content-length":"513"})).status,403);
+          assert.equal((await (await lireFile()).json()).etat,"file");
+          const d = await requete(examiner);
+          assert.equal(d.etat,"apercu");
+          assert.equal(d.pseudo,commandant.nom);
+          const action={action:"confirmerPremier",reference:d.reference,accord:false};
+          assert.equal((await requete(action)).etat,"annule");
+          assert.equal((await requete({...action,accord:true})).etat,"refus");
+          const suivant=await requete(examiner);
+          const validation={...action,reference:suivant.reference,accord:true};
+          assert.equal((await requete(validation,{consulter:async()=>null})).etat,"indisponible");
+          assert.equal((await requete(validation)).etat,"refus");
+          const perime=await requete(examiner);
+          await lire("update app_private.admin_operations set expire_a=clock_timestamp()-interval '1 second' where operation_id=$1",[perime.reference]);
+          assert.equal((await requete({...validation,reference:perime.reference})).etat,"refus");
+          assert.equal((await profil(commandant)).grade,11);
+          await lire("select mpp_maintenance.piloter('fermer')");
+          assert.equal((await requete(examiner)).etat,"maintenance");
+          await lire("select mpp_maintenance.piloter('ouvrir')");
+        } finally { await id.fermer(); }
+      }
     );
     await scenario(
       "Révocation du second facteur pendant la dernière vérification du commandant",

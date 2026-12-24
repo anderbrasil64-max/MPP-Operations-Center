@@ -1,15 +1,15 @@
 # MPP · Préparation de la mise en service
 
-**Périmètre de l’étape 9 — préparation validable, ouverture interdite.** La version de test Alpha 0.13.0.8 conserve la page publique de maintenance. Ni le site du clan ni les tâches automatiques ne sont publiés ou relancés par ce lot. Le nom du candidat, les numéros de compte et les paramètres du propriétaire restent hors Git.
+**Étape 10 · Direction privée.** La version de test Alpha 0.13.0.12 conserve la page publique de maintenance. Ni le site du clan ni les tâches automatiques ne sont publiés ou relancés par ce lot. Le nom du candidat, les numéros de compte et les paramètres du propriétaire restent hors Git.
 
 ## Accès du propriétaire
 
-Le propriétaire dispose d’une identité Auth dédiée. Il est au-dessus du commandant dans la console privée, sans connexion Wargaming, sans présence et sans ligne dans l’effectif. Son profil de joueur reste distinct. La console de décision est uniquement testée sur des données fictives. Elle refuse de démarrer sans référence privée d’exclusion, vérifie que la fiche existe et interdit sa sélection pendant une décision. Le contrôle de session installé ne charge pas cette console.
+Le propriétaire dispose d’une identité Auth dédiée. Il est au-dessus du commandant dans la console privée, sans connexion Wargaming, sans présence et sans ligne dans l’effectif. Son profil de joueur reste distinct. La console de décision est uniquement testée sur des données fictives. Elle refuse de démarrer sans référence privée d’exclusion, vérifie que la fiche existe et interdit sa sélection pendant une décision. La route de direction vérifie la maintenance avant toute consultation de dossier. Le mode Windows `direction` reste distinct du contrôle de session.
 
 | Élément | Comportement vérifié | Limite |
 | --- | --- | --- |
 | Assistant local `direction/acces-prive.ps1` | Inscription réservée, confirmation de l’adresse, création locale du QR, code TOTP, connexion et déconnexion | Hors de Pages. Pas de mot de passe, lien, code ou jeton dans un fichier ou un argument. |
-| `mpp-direction-session` | Requête POST sans origine Web, corps JSON vide, JWT du projet, session AAL2, adresse confirmée et facteur TOTP vérifié depuis moins de 15 minutes | Réponse limitée à l’état privé, la maintenance et l’interdiction des décisions. Aucune opération sur les joueurs. |
+| `mpp-direction-session/controle` | Requête POST sans origine Web, corps JSON vide, JWT du projet, session AAL2, adresse confirmée et facteur TOTP vérifié depuis moins de 15 minutes | Réponse limitée à l’état privé, la maintenance et l’interdiction des décisions. Aucune opération sur les joueurs. |
 | Contrôle en base | Le titulaire, le facteur et l’adresse courante doivent correspondre à la configuration privée. Session, facteur, maintenance manuelle et absence d’opération sont revérifiés. | Une déconnexion, une suspension, une modification d’identité ou la levée de la maintenance bloque la vérification. |
 | Commandant | Un constat signé de clan et de grade prépare la candidature. Les reprises et la première désignation sont répétées sur une base jetable. | Ce constat ne prouve pas la possession du compte. Aucun dossier réel ni droit attribué. |
 
@@ -17,7 +17,7 @@ Le propriétaire dispose d’une identité Auth dédiée. Il est au-dessus du co
 
 1. Sur un poste privé, utiliser PowerShell 7.3 ou ultérieur en mode STA. Le mode `essai` vérifie hors ligne les vues et le QR avec les composants locaux de Node et npm. Fournir `Projet`, `EmpreinteAdresse` et un `Dossier` de suivi privé hors du dépôt. Vérifier la concordance du projet avec la configuration publique et garder cette empreinte hors du dépôt.
 2. Réserver `inscription` et `confirmation` au premier provisionnement supervisé. L’assistant attend alors le signal local `service.pret` après validation du second facteur. Ce signal n’octroie aucun droit. Le mode `connexion` réutilise le facteur déjà vérifié et lance directement le contrôle. Inspecter le dernier état après fermeture. Vérifier la révocation si le contrôle est interrompu.
-3. Dans le paquet de déploiement privé uniquement, lier l’empreinte au titulaire Auth confirmé, au facteur et à l’adresse vérifiés indépendamment. Le point d’entrée versionné reste inerte sans cette configuration. Depuis la version Alpha 0.13.0.11, ne fournir que `index.ts`, `session.ts`, `identite.ts`, `perimetre.ts` et `deno.json` de `supabase/direction/`. Conserver la vérification JWT de la passerelle. Aucun secret de projet à modifier.
+3. Dans le paquet de déploiement privé uniquement, lier l’empreinte au titulaire Auth confirmé, au facteur et à l’adresse vérifiés indépendamment. Le point d’entrée versionné reste inerte sans cette configuration. Pour la version 12, fournir également `decisions.ts`, `console.ts` et leurs dépendances de `supabase/wargaming/` dans le sous-dossier `wargaming/` du paquet. Adapter les imports relatifs et fournir au serveur le clan et la destination OVH vérifiés. Contrôler le graphe recompilé et la concordance des sources exécutées. Conserver la vérification JWT de la passerelle. Aucun secret de projet à modifier.
 4. Si le propriétaire perd son facteur, bloquer les décisions, confirmer son identité par une procédure distincte et revoir la configuration privée après récupération. Aucun ancien rôle ou compte du clan ne sert de secours. Une modification du facteur ne doit jamais provoquer de réassociation automatique.
 5. Pour retirer le contrôle, conserver la maintenance et la suspension des tâches. Après autorisation, remplacer le point d’entrée par la version inerte avec contrôle JWT, vérifier le refus anonyme et l’absence de session restante. Préserver le compte Auth et le facteur. Aucune migration à inverser.
 
@@ -46,7 +46,13 @@ Le mode Windows `controle` limite le parcours à la connexion avec le facteur ex
 
 L’empreinte de la fiche porte sur le préfixe `mpp-exclusion-v1`, son identifiant et son pseudo normalisé, séparés par des deux-points. Vérifier la concordance avec une fiche unique avant installation. Un changement d’identité ou un doublon interrompt le contrôle. Le serveur lit uniquement les éléments nécessaires et vérifie que le filtre partagé avec la console refuse la fiche personnelle. Aucun numéro, rôle ou pseudo n’est renvoyé au client. L’identité de jeu n’est jamais utilisée comme justificatif d’accès administrateur.
 
-Pour conclure, la fenêtre ferme la session locale et vérifie le refus de la même requête après déconnexion. En cas d’incident de serveur, réinstaller le paquet de session antérieur avec la vérification JWT et vérifier le refus anonyme. Contrôler que la maintenance, les liaisons, les décisions et les tâches sont inchangées. Le module de décision reste exclu des deux versions.
+Pour conclure, la fenêtre ferme la session locale et vérifie le refus de la même requête après déconnexion. En cas d’incident de serveur, réinstaller le paquet de session antérieur avec la vérification JWT et vérifier le refus anonyme. Contrôler que la maintenance, les liaisons, les décisions et les tâches sont inchangées. La version précédente de session seule exclut les décisions.
+
+## Première désignation
+
+Le mode Windows `direction` utilise une session dédiée avec second facteur. En maintenance, la liste reste vide et aucune validation ne peut commencer. Une fois les inscriptions ouvertes, le commandant doit lui-même déposer son dossier via Wargaming. L’administrateur examine le candidat puis confirme explicitement le nom affiché. La fermeture, l’annulation ou l’expiration ne valent jamais confirmation.
+
+Sur une base PostgreSQL isolée, tester deux appels simultanés avec des connexions et transactions distinctes. Vérifier la concurrence effective, le nombre de droits et de décisions enregistrés, le refus après déconnexion, le rejeu, la panne et le retour arrière. Une réponse incertaine exige de relire la situation. Ne jamais rejouer une confirmation à l’aveugle.
 
 ## Vérification reproductible
 
