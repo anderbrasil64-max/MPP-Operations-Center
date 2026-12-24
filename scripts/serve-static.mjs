@@ -11,6 +11,7 @@ const types = new Map([
   [".css", "text/css; charset=utf-8"],
   [".webp", "image/webp"],
   [".jpg", "image/jpeg"],
+  [".webmanifest", "application/manifest+json"],
   [".png", "image/png"]
 ]);
 

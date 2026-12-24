@@ -60,9 +60,11 @@ export function clientWargaming(origine) {
         sessionStorage.setItem(cleJoueur, r.session);
         return { etat: "actif" };
       }
-      return {
-        etat: r.etat === "attente" ? r.etat : "refus",
-      };
+      if (r.etat !== "attente") return { etat: "refus" };
+      if (Number.isSafeInteger(r.finPreuve) && Number.isSafeInteger(r.maintenant)) {
+        return { etat: "attente", restant: Math.max(0, Math.min(300000, r.finPreuve - r.maintenant)) };
+      }
+      return { etat: "attente" };
     } catch {
       return { etat: "indisponible" };
     }

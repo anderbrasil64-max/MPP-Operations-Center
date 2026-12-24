@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_confirmation:
-        description: "Saisir exactement : DEPLOY ALPHA 0.13.0 - Security & Reliability"
+        description: "Saisir exactement : DEPLOY ALPHA 0.14.0 - Interface MPP"
         required: true
         type: string
       backend_migrations_ready:
@@ -57,7 +57,7 @@ jobs:
             echo "Deployment refused: dispatch must target main."
             exit 1
           fi
-          if [ "$RELEASE_CONFIRMATION" != "DEPLOY ALPHA 0.13.0 - Security & Reliability" ]; then
+          if [ "$RELEASE_CONFIRMATION" != "DEPLOY ALPHA 0.14.0 - Interface MPP" ]; then
             echo "Deployment refused: release confirmation is invalid."
             exit 1
           fi

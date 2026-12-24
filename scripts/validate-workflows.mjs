@@ -5,7 +5,7 @@ import YAML from "yaml";
 const directory = ".github/workflows";
 const workflows = (await readdir(directory)).filter((name) => /\.ya?ml$/i.test(name));
 const errors = [];
-const expectedReleaseConfirmation = "DEPLOY ALPHA 0.13.0 - Security & Reliability";
+const expectedReleaseConfirmation = "DEPLOY ALPHA 0.14.0 - Interface MPP";
 const requiredReadinessInputs = Object.freeze({
   release_confirmation: "string",
   backend_migrations_ready: "boolean",

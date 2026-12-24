@@ -5,15 +5,16 @@ const root = process.cwd();
 const destination = path.join(root, "site-dist");
 const runtime = [
   "index.html",
-  "app.js",
-  "supabase.js",
   "style.css",
   "CNAME",
   ".nojekyll",
   "js",
   "images/logo_mpp_280.webp",
-  "images/mpp-alpes.jpg",
-  "vendor"
+  "images/alpes-1200.webp",
+  "images/alpes-1920.webp",
+  "images/mpp-192.png",
+  "images/mpp-512.png",
+  "mpp.webmanifest",
 ];
 
 await rm(destination, {

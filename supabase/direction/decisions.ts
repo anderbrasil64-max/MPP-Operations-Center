@@ -154,11 +154,26 @@ export function creerDecisions(c: Config) {
           await proprietaire(preuve, q, id);
           const dossiers = await q(
             "select l.dossier,j.pseudo,l.wot as grade,l.etat='actif' as promotion" +
+              (tableau
+                ? ",floor(extract(epoch from p.cree)*1000)::bigint as instant"
+                : "") +
               candidats +
               " order by l.wot,lower(j.pseudo),l.dossier",
             [c.clan],
           );
           if (!tableau) return { ...reponse, dossiers };
+          // Une inscription expirée est informative, sans référence de décision.
+          const renouveler = await q(
+            `select j.pseudo from mpp_wg.liens l join public.joueurs j on j.id=l.joueur
+             where l.clan=$1 and l.wot=1 and l.etat='attente' and l.grade=11
+               and j.statut='Inactif' and j.roles='Réserviste'
+               and not exists(select from mpp_wg.preuves p where p.compte=l.compte
+                 and p.clan=l.clan and p.rang=1 and p.utilise
+                 and p.cree>=clock_timestamp()-interval '5 minutes')
+               and not exists(select from mpp_wg.liens autre where autre.clan=l.clan
+                 and autre.joueur<>l.joueur and autre.etat in ('actif','attente') and autre.wot=1)`,
+            [c.clan],
+          );
           // Aucun identifiant du fournisseur, aucune fiche administrative ou donnée de connexion.
           const [bilan] = await q(
             `select count(*)::int as actifs,
@@ -176,7 +191,20 @@ export function creerDecisions(c: Config) {
             [],
           );
           await proprietaire(preuve, q, id);
-          return { ...reponse, dossiers, bilan, dates };
+          return {
+            ...reponse,
+            bilan,
+            dates,
+            maintenant: Date.now(),
+            renouveler: renouveler.filter((j) =>
+              !dossiers.some((d) => d.pseudo === j.pseudo)
+            ),
+            dossiers: dossiers.map(({ instant, ...d }) =>
+              Number(d.grade) === 1
+                ? { ...d, finPreuve: Number(instant) + 300000 }
+                : d
+            ),
+          };
         });
       }
       const examen = b.action === "examinerMembre";

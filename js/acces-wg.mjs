@@ -1,6 +1,7 @@
-import { administration } from "./administration.mjs?v=0.13.0.16";
-import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.16";
-import { creerActivites } from "./activites-wg.mjs?v=0.13.0.16";
+import { effacerBrouillon } from "./brouillon.mjs?v=0.14.0";
+import { aVenir } from "./calendrier.mjs?v=0.14.0";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.14.0";
+import { creerActivites } from "./activites-wg.mjs?v=0.14.0";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",
@@ -23,7 +24,12 @@ export async function demarrerAcces() {
   const navigation = window.MPPNavigation;
   let profilActif, liens;
   let vue = 0;
-  let minuterie;
+  let minuterie, preavis, tic;
+  function arreter() {
+    clearTimeout(minuterie);
+    clearTimeout(preavis);
+    clearInterval(tic);
+  }
   const texte = (s) => element("p", { className: "wg-texte" }, s);
   const groupe = (...enfants) => element("div", { className: "wg-actions" }, enfants);
   const note = (s, erreur = false) => element("p", {
@@ -33,7 +39,7 @@ export async function demarrerAcces() {
     bouton(s, action, { className: "secondary-button", icon });
 
   function ecran(rubrique, titre, ...enfants) {
-    clearTimeout(minuterie);
+    arreter();
     navigation.afficherEspace(null);
     const entete = element("h2", { tabIndex: -1 }, titre);
     zone.replaceChildren(element("div", { className: "wg-vue" }, [
@@ -63,8 +69,15 @@ export async function demarrerAcces() {
         element("div", {}, [element("strong", {}, "Première connexion ?"),
           texte("Ta demande sera transmise aux responsables du clan après vérification de ton grade.")])
       ]),
-      element("div", { className: "entree-privee" }, bouton("Administration", () => {
-        administration({ accueil, ecran, config, grades });
+      element("div", { className: "entree-privee" }, bouton("Administration", async () => {
+        const id = attente("Ouverture de l’administration…");
+        try {
+          const { administration } = await import("./administration.mjs?v=0.14.0");
+          if (id === vue) {
+            effacerBrouillon();
+            administration({ accueil, ecran, config, grades });
+          }
+        } catch { if (id === vue) accueil("Administration indisponible. Recharge la page.", true); }
       }, { className: "bouton-discret", icon: "shield-check", disabled: !ouvert || window.top !== window })));
   }
 
@@ -74,11 +87,13 @@ export async function demarrerAcces() {
     return id;
   }
 
-  async function deconnexion() {
+  async function deconnexion(expiration = false) {
+    if (expiration !== true) effacerBrouillon();
     const id = attente("Déconnexion…");
     const r = await client.fermer();
     if (vue !== id) return;
-    if (r.etat === "ferme") accueil("Tu es déconnecté.");
+    if (r.etat === "ferme") accueil(expiration === true
+      ? "Session expirée. Reconnecte-toi avec Wargaming pour continuer." : "Tu es déconnecté.");
     else accueil("Accès effacé de cet onglet. La fermeture sur le serveur reste à confirmer.", true);
   }
 
@@ -96,14 +111,42 @@ export async function demarrerAcces() {
       });
       zone.querySelector("h2")?.focus({ preventScroll: true });
     }
+    armer();
+  }
+  function armer() {
+    arreter();
+    const id = vue;
+    const fin = Date.now() + 600000;
+    if (profilActif) preavis = setTimeout(() => {
+      if (vue !== id) return;
+      const temps = element("span", { role: "timer" });
+      const actualiser = () => { temps.textContent = Math.max(0, Math.ceil((fin - Date.now()) / 1000)) + " s"; };
+      actualiser();
+      tic = setInterval(actualiser, 1000);
+      const continuer = bouton("Poursuivre la session", async () => {
+        continuer.disabled = true;
+        const p = await client.moi();
+        if (vue !== id) return;
+        if (p.etat !== "actif") return incident(p);
+        if (p.grade !== profilActif.grade || p.repere !== profilActif.repere ||
+            p.pseudo !== profilActif.pseudo || p.wot !== profilActif.wot) return profil();
+        avertissement.remove();
+        armer();
+        zone.querySelector("h2")?.focus({ preventScroll: true });
+      }, { icon: "refresh" });
+      const avertissement = element("aside", { className: "preavis-mpp" }, [
+        element("strong", { role: "alert" }, "Fin de session imminente"), temps, continuer
+      ]);
+      zone.prepend(avertissement);
+    }, 540000);
     minuterie = setTimeout(() => {
       window.MPPDialog.fermer(true);
-      deconnexion();
+      deconnexion(true);
     }, 10 * 60 * 1000);
   }
   const activites = creerActivites({
     client, membre, attente, actif: id => vue === id, courant: () => vue, profil,
-    incident, element, bouton, groupe, secondaire, texte, note
+    incident, element, bouton, groupe, secondaire, texte, note, identite: () => profilActif
   });
   function incident(r) {
     if (r.etat === "indisponible" && client.aUneSession()) {
@@ -125,10 +168,26 @@ export async function demarrerAcces() {
     if (vue !== id) return;
     if (r.etat === "actif") return profil();
     if (r.etat === "attente") {
+      effacerBrouillon();
+      const compte = element("strong", { className: "chrono-mpp", role: "timer" });
+      const commandant = Number.isFinite(r.restant);
       ecran("Inscription", "En attente de validation",
-        texte("Ta fiche est liée à Wargaming. Le grade initial est Réserviste. L’administrateur ou un officier habilité doit valider ton accès."),
+        commandant ? [texte("Commandant, préviens l’administrateur maintenant. Il doit examiner et confirmer ta demande dans les cinq minutes suivant ta connexion Wargaming."), compte] :
+          texte("Ta fiche est liée à Wargaming. Le grade initial est Réserviste. L’administrateur ou un officier habilité doit valider ton accès."),
         note("Tu pourras te reconnecter après la validation."),
         secondaire("Retour à l’accueil", () => accueil()));
+      if (commandant) {
+        const fin = Date.now() + r.restant;
+        const compter = () => {
+          const reste = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+          compte.textContent = reste
+            ? "Temps restant · " + Math.floor(reste / 60) + " min " + String(reste % 60).padStart(2, "0") + " s"
+            : "Délai écoulé. Retourne à l’accueil et reconnecte-toi avec Wargaming.";
+          if (!reste) clearInterval(tic);
+        };
+        tic = setInterval(compter, 1000);
+        compter();
+      }
       return;
     }
     incident(r);
@@ -186,19 +245,56 @@ export async function demarrerAcces() {
     ]);
     const jouer = liens.personnel.find(([k]) => k === "Mes présences");
     const discord = liens.personnel.find(([k]) => k === "Discord");
+    let accueilJoueur;
+    if (jouer && p.repere) {
+      const r = await client.clan("accueil");
+      if (vue !== id) return;
+      if (r.etat === "refus") return incident(r);
+      if (r.etat === "ok" && Array.isArray(r.jours)) accueilJoueur = r;
+    }
+    const agenda = aVenir(accueilJoueur?.jours || []);
+    const prochain = agenda[0];
+    const details = prochain && [
+      new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" })
+        .format(new Date(prochain.date + "T12:00:00Z")), prochain.debut,
+      prochain.ouverture !== "Ouverte" ? "Inscriptions fermées" : prochain.statut === "Non renseigné" ? "Réponse attendue" : prochain.statut
+    ].filter(Boolean).join(" · ");
+    const notifications = [];
+    if (accueilJoueur) {
+      const relances = agenda.filter(d => d.suivi);
+      for (const d of relances) notifications.push([
+        "Reconfirmer · " + d.nom + " · " + Math.max(1, Number(d.suivi.minutes)) + " min restantes",
+        () => liens.planning(), "calendar"
+      ]);
+      const aRepondre = agenda.filter(d => d.ouverture === "Ouverte" && d.statut === "Non renseigné");
+      if (aRepondre.length) notifications.push(["Dates sans réponse · " + aRepondre.length, () => liens.planning(), "calendar"]);
+      if (discord && !accueilJoueur.lie) notifications.push(["Vérifier ma liaison Discord", () => liens.discord(), "discord"]);
+      else if (accueilJoueur.lie && !accueilJoueur.active) notifications.push(["Configurer mes rappels privés", () => liens.rappels(), "message-circle"]);
+    }
+    const centre = accueilJoueur && element("section", { className: "centre-mpp" }, [
+      element("h3", {}, "Notifications · " + notifications.length),
+      notifications.length ? element("div", { className: "wg-actions" },
+        notifications.map(([s, f, ic]) => secondaire(s, f, ic))) :
+        texte("Tout est à jour pour les prochaines dates.")
+    ]);
     const banniere = element("section", { className: "affiche-clan" }, [
-      element("span", { className: "surtitre" }, [icone("trophy"), "World of Tanks"]),
-      element("h3", {}, jouer ? "Mes compétitions" : "Mon espace clan"),
-      element("p", { className: "accroche" }, jouer
-        ? "Consulte les prochaines dates et indique tes disponibilités."
-        : "Retrouve le clan sur Discord et suis l’évolution de ton grade."),
-      jouer ? bouton("Voir le calendrier", jouer[3], { icon: "calendar" }) :
+      element("span", { className: "surtitre" }, [icone("trophy"), prochain ? "Prochaine compétition" : "World of Tanks"]),
+      element("h3", {}, prochain ? prochain.nom : jouer ? "Mes compétitions" : "Mon espace clan"),
+      element("p", { className: "accroche" }, details || (jouer
+        ? (accueilJoueur ? "Aucune date à venir pour le moment." : "Consulte les prochaines dates et indique tes disponibilités.")
+        : "Retrouve le clan sur Discord et suis l’évolution de ton grade.")),
+      prochain?.ouverture === "Ouverte" && !prochain.suivi ?
+        bouton(prochain.statut === "Non renseigné" ? "Indiquer ma présence" : "Modifier ma réponse",
+          () => liens.saisir(prochain), { icon: "calendar" }) :
+        jouer ? bouton("Voir le calendrier", jouer[3], { icon: "calendar" }) :
         discord && bouton("Lier mon compte Discord", discord[3], { icon: "discord" })
     ]);
     const fiche = element("section", { className: "fiche-joueur" }, [
       element("h3", {}, "Mon profil"), ligne("users", "membre", "Pseudo", p.pseudo),
       ligne("shield-check", "grade", "Grade MPP", grades[p.grade]),
-      ligne("trophy", "membre", "World of Tanks", grades[p.wot])
+      ligne("trophy", "membre", "World of Tanks", grades[p.wot]),
+      accueilJoueur && ligne("discord", "lie", "Discord", accueilJoueur.lie
+        ? (accueilJoueur.active ? "Rappels activés" : "Lié · Rappels désactivés") : "Liaison à vérifier")
     ]);
     const acces = [...liens.personnel, ...liens.gestionClan].map(([nom, , ic, lancer]) => secondaire(nom, lancer, ic));
     membre("Accueil du clan", p.pseudo,
@@ -207,16 +303,34 @@ export async function demarrerAcces() {
         secondaire("Actualiser", () => profil(), "refresh")
       ]),
       message && note(message),
+      liens.proposition(),
       p.wot < p.grade && note("Ton grade MPP reste inchangé tant que la promotion n’est pas validée."),
       element("div", { className: "accueil-grille" }, [banniere, fiche]),
+      centre,
       acces.length > 0 && element("section", { className: "acces-clan" }, [
         element("h3", {}, "Accès rapides"), element("nav", { ariaLabel: "Activités du clan", className: "wg-navigation" }, acces)
-      ]), demandes);
+      ]), demandes, accueilJoueur && historiqueJoueur(accueilJoueur.historique || []));
+  }
+
+  function historiqueJoueur(dates) {
+    const compteur = (s, nom) => element("div", {}, [
+      element("strong", {}, String(dates.filter(d => d.statut === s).length)), texte(nom)
+    ]);
+    return element("details", { className: "historique-mpp" }, [
+      element("summary", {}, "Historique et statistiques · Mes réponses"),
+      texte("Tes 30 dernières réponses à des dates passées, selon tes accès actuels. Ces chiffres décrivent les disponibilités déclarées."),
+      element("div", { className: "chiffres-mpp" }, [
+        compteur("Présent", "Présent"), compteur("Remplaçant", "Remplaçant"), compteur("Absent", "Absent")
+      ]),
+      dates.length ? element("ul", { className: "wg-feuille" }, dates.map(d => element("li", {}, [
+        element("strong", {}, d.nom), element("span", {}, d.date.split("-").reverse().join("/") + " · " + d.statut)
+      ]))) : texte("Aucune réponse passée pour le moment.")
+    ]);
   }
 
   window.addEventListener("pagehide", () => {
     ++vue;
-    clearTimeout(minuterie);
+    arreter();
     window.MPPDialog.fermer(true);
     zone.replaceChildren();
   });

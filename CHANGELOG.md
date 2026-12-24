@@ -1,3 +1,11 @@
+## Alpha 0.14.0 · 24 décembre 2026
+
+- Le commandant voit le délai Wargaming. L’administration actualise les demandes visibles et conserve le filtre de recherche. Une preuve expirée ne permet aucune décision.
+- Les officiers peuvent reprendre un brouillon pendant 30 minutes dans le même onglet avec le même dossier vérifié. La déconnexion volontaire efface le brouillon. Une tentative de création conserve sa référence.
+- Le calendrier mensuel, les réponses attendues, la liaison Discord et les 30 dernières réponses passées sont accessibles depuis le profil. Le décompte par créneau distingue les remplaçants. L’objectif saisi est une simulation personnelle.
+- Le site livre des fonds WebP adaptés et charge l’administration à la demande. L’installation sur l’écran d’accueil dépend du navigateur et nécessite une connexion.
+- Publication de test sur le schéma existant. Les contrats étendus des deux services restent compatibles avec la console Windows et le site précédent.
+
 # Changelog
 
 ## Alpha 0.13.0.4 - Interface MPP (proposition locale)

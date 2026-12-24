@@ -170,7 +170,8 @@ export function creerComptes(
     ) return refus();
     const preuves = [h(b.ticket), h(b.verificateur)];
     const p = await une(
-      "select compte from mpp_wg.preuves where empreinte=decode($1,'hex') and onglet=decode($2,'hex') " +
+      "select compte,rang,floor(extract(epoch from cree)*1000)::bigint as instant " +
+        "from mpp_wg.preuves where empreinte=decode($1,'hex') and onglet=decode($2,'hex') " +
         "and clan=$3 and not utilise and cree>clock_timestamp()-interval '90 seconds'",
       [...preuves, clan],
     );
@@ -190,7 +191,13 @@ export function creerComptes(
     const etat = ligne?.etat;
     if (etat === "actif") return repondre("actif", 200, { session: jeton });
     if (etat === "attente") {
-      return repondre(etat, 202);
+      return repondre(
+        etat,
+        202,
+        Number(p.rang) === 1
+          ? { finPreuve: Number(p.instant) + 300000, maintenant: Date.now() }
+          : {},
+      );
     }
     return etat === "indisponible" || etat === "maintenance"
       ? indisponible()
@@ -232,7 +239,8 @@ export function creerComptes(
     if (!vivante?.ok) return refus();
     if (route === "moi") {
       const profil = await une(
-        "select a.grade,a.wot,j.pseudo from mpp_wg.acteur(decode($1,'hex')) a " +
+        "select a.grade,a.wot,j.pseudo,l.dossier from mpp_wg.acteur(decode($1,'hex')) a " +
+          "join mpp_wg.liens l on l.joueur=a.joueur " +
           "join public.joueurs j on j.id=a.joueur where a.controle>clock_timestamp()-interval '30 seconds' and mpp_wg.disponible()",
         [session],
       );
@@ -240,6 +248,8 @@ export function creerComptes(
       const grade = Number(profil.grade);
       return repondre("actif", 200, {
         pseudo: profil.pseudo,
+        // Repère de brouillon propre au dossier validé, sans pouvoir d'accès.
+        repere: h("brouillon-mpp:" + profil.dossier),
         grade,
         wot: profil.wot,
         droits: droits(grade),

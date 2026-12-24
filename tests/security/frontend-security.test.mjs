@@ -23,7 +23,8 @@ test("la CSP exclut eval, inline et les origines larges", async () => {
   assert.match(html, /Content-Security-Policy/);
   assert.match(html, /script-src 'self';/);
   assert.doesNotMatch(html, /unsafe-inline|unsafe-eval|script-src[^;]*\*/);
-  assert.match(html, /src="vendor\/supabase-js-2\.95\.0\.min\.js"/);
+  assert.doesNotMatch(html, /src="(?:vendor\/|supabase\.js|app\.js)/);
+  assert.match(html, /src="js\/demarrer\.js\?v=/);
   assert.doesNotMatch(html, /https:\/\/cdn\.|unsafe-inline|unsafe-eval/);
 });
 

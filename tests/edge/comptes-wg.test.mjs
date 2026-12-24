@@ -367,6 +367,9 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
           assert.equal((await tableau.json()).etat,"file");
           const stats=await requete({action:"tableau"});
           assert.equal(stats.etat,"file");
+          const delai = stats.dossiers.find(j => j.pseudo === commandant.nom).finPreuve - stats.maintenant;
+          assert.ok(delai > 0 && delai <= 300000);
+          assert.deepEqual(stats.renouveler, []);
           assert.deepEqual(Object.keys(stats.bilan).sort(),["actifs","lies","ouvertes"]);
           assert.ok(Array.isArray(stats.dates)&&stats.dates.length<=5);
           assert.equal((await requete({action:"tableau",compte:1})).etat,"refus");
@@ -635,6 +638,10 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         assert.equal((await moi(soldat)).droits.valider, false);
         assert.equal((await post("clan", { action: "competitions" }, soldat)).status, 403);
         assert.equal((await post("clan", { action: "planning" }, soldat)).status, 200);
+        const accueil = await post("clan", { action: "accueil" }, soldat);
+        assert.equal(accueil.status, 200);
+        assert.ok(Array.isArray(accueil.jours) && Array.isArray(accueil.historique));
+        assert.equal((await post("clan", { action: "accueil", joueur: 1 }, soldat)).status, 422);
       },
     );
     await scenario(

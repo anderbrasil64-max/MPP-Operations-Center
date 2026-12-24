@@ -1,4 +1,4 @@
-import { creerSessionDirection } from "./admin-auth.mjs?v=0.13.0.16";
+import { creerSessionDirection } from "./admin-auth.mjs?v=0.14.0";
 
 const date = new Intl.DateTimeFormat("fr-FR", {
   weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris"
@@ -20,6 +20,13 @@ export function administration({ accueil, ecran, config, grades }) {
   const discret = (s, action, icon) => bouton(s, action, { icon, className: "bouton-discret" });
   const lien = (s, action, icon) => bouton(s, action, { icon, className: "secondary-button" });
   let session, donnees, fin, limite, horloge, occupe = false, ferme = false, page = "tableau";
+  let veille, miseAJour, recherche = "", decalage = 0;
+  const tempsServeur = () => maintenant() + decalage;
+  function minuter(d, cible) {
+    const reste = d - tempsServeur();
+    cible.textContent = reste > 0 ? "Temps restant · " + duree(d - decalage) : "Délai écoulé";
+    return reste <= 0;
+  }
   const cycle = new AbortController();
   const ecouter = (objet, nom, fn) => objet.addEventListener(nom, fn, { signal: cycle.signal });
   const vision = (identite, ...enfants) => {
@@ -35,6 +42,8 @@ export function administration({ accueil, ecran, config, grades }) {
   async function sortir(message, erreur = false, cache = false) {
     if (ferme) return;
     ferme = true;
+    clearInterval(veille);
+    miseAJour = undefined;
     clearTimeout(limite);
     clearInterval(horloge);
     cycle.abort();
@@ -59,6 +68,7 @@ export function administration({ accueil, ecran, config, grades }) {
   ecouter(window, "pagehide", () => sortir("", false, true));
   ecouter(document, "visibilitychange", () => {
     if (fin && maintenant() >= fin) expirer();
+    else if (!document.hidden && miseAJour) charger("", true);
   });
   ecouter(document, "keydown", e => {
     if (e.key === "Escape" && !donnees && !occupe) sortir("");
@@ -173,7 +183,7 @@ export function administration({ accueil, ecran, config, grades }) {
     ];
   }
 
-  async function charger(message = "") {
+  async function charger(message = "", discret = false) {
     if (occupe || ferme) return;
     occupe = true;
     try {
@@ -184,9 +194,16 @@ export function administration({ accueil, ecran, config, grades }) {
           !Array.isArray(r.dates) || !r.bilan || !Number.isSafeInteger(r.fin) || r.fin <= maintenant()) {
         return refuser();
       }
-      armer(Math.min(r.fin, maintenant() + 900000));
+      decalage = Number.isSafeInteger(r.maintenant) ? r.maintenant - maintenant() : 0;
+      armer(Math.min(r.fin - decalage, donnees ? fin : maintenant() + 900000));
+      const change = !donnees || ["dossiers", "demandes", "renouveler"].some(c =>
+        JSON.stringify(r[c]) !== JSON.stringify(donnees[c]));
       donnees = r;
       occupe = false;
+      if (discret && miseAJour) {
+        miseAJour(change);
+        return;
+      }
       afficher(page, message);
     } catch { await refuser(); }
   }
@@ -210,15 +227,23 @@ export function administration({ accueil, ecran, config, grades }) {
         verrou.removeAttribute("aria-busy");
         if (ferme) return;
         if (vue.etat !== "apercu" || vue.pseudo !== d.pseudo || vue.grade !== d.grade ||
-            vue.promotion !== d.promotion || !grades[vue.grade] || !vue.reference || vue.fin <= maintenant()) {
+            vue.promotion !== d.promotion || !grades[vue.grade] || !vue.reference ||
+            !Number.isSafeInteger(vue.fin) || vue.fin <= tempsServeur()) {
           occupe = false;
           return await charger("Dossier modifié ou vérification indisponible. Aucun accord transmis.");
         }
-        const accord = await window.MPPUI.confirmer(vue.promotion ? "Valider la promotion ?" : "Valider l’inscription ?",
-          vue.pseudo + " · " + grades[vue.grade] + ". Le clan et le grade seront revérifiés avant validation.",
+        const chrono = el("strong", { className: "chrono-mpp", role: "timer" });
+        const confirmation = window.MPPUI.confirmer(vue.promotion ? "Valider la promotion ?" : "Valider l’inscription ?",
+          [vue.pseudo + " · " + grades[vue.grade] + ". Le clan et le grade seront revérifiés avant validation.", chrono],
           "Valider " + vue.pseudo);
+        const verifierFin = () => {
+          if (minuter(vue.fin, chrono)) window.MPPDialog.fermer(true);
+        };
+        verifierFin();
+        const rappel = setInterval(verifierFin, 500);
+        const accord = await confirmation.finally(() => clearInterval(rappel));
         if (ferme) return;
-        if (vue.fin <= maintenant()) {
+        if (vue.fin <= tempsServeur()) {
           occupe = false;
           return await charger("Le délai est écoulé. Examine à nouveau le dossier.");
         }
@@ -257,32 +282,68 @@ export function administration({ accueil, ecran, config, grades }) {
     const rechercher = champ({ id: "recherche-membre", label: "Rechercher un membre", type: "search",
       placeholder: "Pseudo du joueur", autocomplete: "off", maxLength: 40 });
     const liste = div("liste-direction");
-    const tous = [...donnees.dossiers.map(d => ({ d, type: d.promotion ? "promotions" : "inscriptions" })),
-      ...donnees.demandes.map(d => ({ d, type: "discord" }))];
+    rechercher.controle.value = recherche;
+    const suivi = el("p", { className: "wg-texte suivi-file" });
+    const heures = new Intl.DateTimeFormat("fr-FR", { timeStyle: "medium", timeZone: "Europe/Paris" });
+    let delais = [];
     const filtres = div("filtres-direction", onglets.map(([cle, nom]) => {
       const b = lien(nom, () => afficher(cle), false);
       b.setAttribute("aria-pressed", String(cle === page));
       return b;
     }));
     function maj() {
-      const filtre = rechercher.controle.value.trim().toLowerCase();
+      recherche = rechercher.controle.value;
+      const filtre = recherche.trim().toLowerCase();
+      const tous = [...donnees.dossiers.map(d => ({ d, type: d.promotion ? "promotions" : "inscriptions" })),
+        ...donnees.demandes.map(d => ({ d, type: "discord" })),
+        ...(donnees.renouveler || []).map(d => ({ d: { pseudo: d.pseudo, grade: 1, finPreuve: 0 }, type: "inscriptions" }))];
+      delais = [];
       const lignes = tous.filter(({ d, type }) => (page === "demandes" || page === type) && d.pseudo.toLowerCase().includes(filtre));
       liste.replaceChildren(...lignes.map(({ d, type }) => {
         const discord = type === "discord";
         const detail = discord ? "Discord · " + d.nom : (d.promotion ? "Promotion" : "Inscription") + " · " + grades[d.grade];
+        const action = bouton(discord ? "Valider" : "Examiner", () => examiner(d, discord),
+          { icon: discord ? "check" : "eye", ariaLabel: (discord ? "Valider la liaison de " : "Examiner ") + d.pseudo });
+        const chrono = !discord && d.grade === 1 && Number.isSafeInteger(d.finPreuve) &&
+          el("strong", { className: "chrono-mpp", role: "timer" });
+        if (chrono) delais.push(() => {
+          if (minuter(d.finPreuve, chrono)) {
+            action.hidden = action.disabled = true;
+            chrono.textContent = "Reconnexion Wargaming requise";
+          }
+        });
         return div("rang-direction", icone(discord ? "discord" : "users"),
-          div("grandir", el("strong", {}, d.pseudo), texte(detail)),
-          div("actions-direction", bouton(discord ? "Valider" : "Examiner", () => examiner(d, discord),
-            { icon: discord ? "check" : "eye", ariaLabel: (discord ? "Valider la liaison de " : "Examiner ") + d.pseudo }),
+          div("grandir", el("strong", {}, d.pseudo), texte(detail), chrono),
+          div("actions-direction", action,
           discord && bouton("Refuser", () => refuserDiscord(d), {
             className: "danger-button", icon: "x", ariaLabel: "Refuser la liaison de " + d.pseudo
           })));
       }));
       if (!lignes.length) liste.append(div("aucune", icone("check"), texte(filtre ? "Aucun membre trouvé." : "Aucune demande en attente.")));
+      delais.forEach(f => f());
     }
     rechercher.controle.addEventListener("input", maj);
-    maj();
-    return rubrique("File de validation", [filtres, rechercher.groupe, liste,
+    miseAJour = change => {
+      if (change) {
+        const focus = liste.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+        maj();
+        if (focus) (Array.from(liste.querySelectorAll("button")).find(b =>
+          b.getAttribute("aria-label") === focus && !b.disabled) || rechercher.controle).focus({ preventScroll: true });
+        const compteur = document.querySelector(".nav-demandes");
+        if (compteur) {
+          compteur.title = "Demandes · " + total();
+          compteur.setAttribute("aria-label", compteur.title);
+          compteur.querySelector(".button-label").textContent = compteur.title;
+        }
+      }
+      suivi.textContent = "À jour à " + heures.format(tempsServeur()) + " · Actualisation automatique toutes les 25 s";
+    };
+    miseAJour(true);
+    horloge = setInterval(() => delais.forEach(f => f()), 1000);
+    veille = setInterval(() => {
+      if (!document.hidden && !document.getElementById("modal-overlay")) charger("", true);
+    }, 25000);
+    return rubrique("File de validation", [filtres, rechercher.groupe, suivi, liste,
       texte("Pour valider le commandant, sa connexion Wargaming doit dater de moins de cinq minutes.")]);
   }
 
@@ -290,6 +351,9 @@ export function administration({ accueil, ecran, config, grades }) {
     if (occupe || ferme) return;
     if (maintenant() >= fin) return expirer();
     clearInterval(horloge);
+    clearInterval(veille);
+    const entree = !miseAJour;
+    miseAJour = undefined;
     page = cible;
     const selection = onglets.some(([id]) => id === cible) && cible !== "discord" ? "demandes" : cible;
     const noms = { tableau: "Tableau de bord", dates: "Calendrier du clan", demandes: "Demandes",
@@ -315,6 +379,8 @@ export function administration({ accueil, ecran, config, grades }) {
       div("entete-direction", div("", h, texte(date.format(new Date()))), rafraichir),
       message && el("p", { className: "wg-note", role: "status" }, message), vue));
     h.focus({ preventScroll: true });
+    if (!miseAJour) recherche = "";
+    else if (entree && !document.hidden) charger("", true);
   }
   try {
     session = creerSessionDirection(config);

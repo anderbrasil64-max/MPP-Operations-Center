@@ -12,6 +12,13 @@
     ["bleu", "Bleu glacier"], ["lilas", "Lilas"], ["corail", "Corail"]
   ]);
   const cleCouleur = "mpp_apparence_v1";
+  const cleFormat = "mpp_format_v1";
+  let installation;
+  global.addEventListener("beforeinstallprompt", function (event) {
+    event.preventDefault();
+    installation = event;
+  });
+  global.addEventListener("appinstalled", function () { installation = null; });
   let actions = null;
   let section = "accueil";
   let menu = null;
@@ -43,6 +50,27 @@
     });
     cocher();
     dialogue.contenu.append(UI.element("p", {}, "Couleur d’accent"), groupe, info);
+    if (app.dataset.espace === "joueur") {
+      const compact = UI.caseACocher("format-clan", "Vue compacte de mon profil",
+        document.documentElement.dataset.format === "compact");
+      compact.controle.addEventListener("change", function () {
+        const format = compact.controle.checked ? "compact" : "normal";
+        document.documentElement.dataset.format = format;
+        try { localStorage.setItem(cleFormat, format); }
+        catch { info.textContent = "Le format sera utilisé jusqu’au rechargement."; }
+      });
+      dialogue.contenu.append(compact.groupe);
+      if (installation) dialogue.contenu.append(UI.bouton("Installer MPP", async function () {
+        const demande = installation;
+        installation = null;
+        dialogue.fermer();
+        await demande?.prompt().catch(() => {});
+      }));
+      else if (!global.matchMedia("(display-mode: standalone)").matches) {
+        dialogue.contenu.append(UI.element("p", { className: "field-help" },
+          "Sur mobile, utilise « Ajouter à l’écran d’accueil » dans le menu du navigateur si proposé. Connexion Internet requise."));
+      }
+    }
     dialogue.actions.appendChild(UI.bouton("Terminer", function () { dialogue.fermer(); }, { icon: "check" }));
     dialogue.focaliser(groupe.querySelector('[aria-pressed="true"]'));
   }
@@ -73,6 +101,7 @@
         fermerMenu(true);
         lancer();
       }, { icon: icone, title: texte, ariaLabel: texte, className: "nav-item" });
+      if (id === "demandes") b.classList.add("nav-demandes");
       if (section === id) b.setAttribute("aria-current", "page");
       zone.appendChild(b);
     });
@@ -153,7 +182,10 @@
     menu?.setAttribute("aria-expanded", String(!e.matches && !app.classList.contains("menu-reduit")));
     menu?.querySelector("svg")?.replaceWith(global.MPPIcons.creerIcone(e.matches ? "menu" : "panneau"));
   });
-  try { choisirCouleur(localStorage.getItem(cleCouleur)); }
+  try {
+    choisirCouleur(localStorage.getItem(cleCouleur));
+    if (localStorage.getItem(cleFormat) === "compact") document.documentElement.dataset.format = "compact";
+  }
   catch (_erreur) { choisirCouleur("orange"); }
   // Les vues Wargaming et la direction ne partagent aucun état de connexion.
   function afficherEspace(profil) {

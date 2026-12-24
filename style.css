@@ -18,7 +18,7 @@
   --or: #ffb364;
   --bleu: #7abfff;
   --violet: #baabff;
-  --photo: url("images/mpp-alpes.jpg?v=0.13.0.16");
+  --photo: url("images/alpes-1920.webp?v=0.14.0");
   --rail: clamp(228px, 17.5vw, 260px);
   --gouttiere: clamp(22px, 2.4vw, 44px);
   --rayon: 13px;
@@ -657,4 +657,76 @@ body:has(#modal-overlay) { overflow: hidden; }
   .entete-direction button, .sous-entete button { width: 42px; }
   .wg-vue .filtres-direction { gap: 7px; }
   .wg-vue .filtres-direction button { flex: 1 1 44%; }
+}
+
+/* Alpha 0.14 · organisation du clan */
+@media (max-width: 760px) {
+  :root { --photo: url("images/alpes-1200.webp?v=0.14.0"); }
+}
+.chrono-mpp { display: block; margin-top: 6px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.preavis-mpp {
+  display: flex; position: sticky; top: calc(var(--entete) + 6px); z-index: 4; flex-wrap: wrap;
+  gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--accent);
+  border-radius: var(--rayon); background: var(--barre); box-shadow: 0 12px 26px #0006;
+}
+.preavis-mpp span[role] { color: var(--accent); font-variant-numeric: tabular-nums; }
+.preavis-mpp button { margin-left: auto; }
+.etat-brouillon, .suivi-file { color: var(--discret); line-height: 1.5; font-size: .88rem; }
+.centre-mpp, .agenda-mpp, .historique-mpp, .creneau, .parcours-discord {
+  border-radius: var(--rayon); background: var(--carte); border: 1px solid var(--ligne);
+  padding: clamp(14px,1.4vw,24px); min-width: 0;
+}
+.centre-mpp, .dates-mpp { display: grid; gap: 14px; }
+.centre-mpp h3, .mois-entete h3 { font-size: 1.08rem; margin: 0; }
+.centre-mpp .wg-actions button { flex: 1 1 200px; justify-content: flex-start; text-align: left; }
+.centre-mpp .button-icon, .mois-entete h3 { color: var(--accent); }
+.historique-mpp summary { color: var(--titre); font-weight: 650; cursor: pointer; }
+.historique-mpp summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.historique-mpp > p { margin-block: 14px; }
+.chiffres-mpp, .filtres-feuille, .creneaux, .parcours-discord {
+  display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr));
+}
+.chiffres-mpp { margin-block: 15px; }
+.chiffres-mpp > div { background: var(--surface); padding: 12px 16px; border-radius: 9px; }
+.chiffres-mpp strong { color: var(--accent); font-size: 1.4rem; }
+.parcours-discord { padding-left: 36px; margin: 0; gap: 24px; align-items: center; }
+.parcours-discord li::marker { color: var(--accent); font-weight: 700; }
+.creneau { display: grid; align-content: start; gap: 5px; }
+.creneau h3 { color: var(--accent); font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.creneau .manque:not(:empty) { border-top: 1px solid var(--contour); margin-top: 5px; padding-top: 9px; color: var(--vert); }
+.agenda-mpp { display: grid; gap: 12px; }
+.agenda-mpp > p { text-align: center; color: var(--discret); }
+.mois-entete { display: flex; align-items: center; justify-content: space-between; gap: 5px; text-align: center; }
+.mois-entete h3::first-letter { text-transform: uppercase; }
+.mois-mpp { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; }
+.mois-mpp > * { min-width: 0; display: grid; place-items: center; padding: 0; }
+.mois-mpp > strong { color: var(--discret); font-size: .85rem; min-height: 28px; }
+.mois-mpp > span { min-height: 36px; background: var(--surface); border-radius: 7px; color: var(--texte); }
+.mois-mpp button { min-height: 40px; }
+[data-format="compact"] [data-espace="joueur"] .accueil-grille { grid-template-columns: 1fr; }
+[data-format="compact"] [data-espace="joueur"] .affiche-clan { min-height: 0; padding: 18px; gap: 8px; }
+[data-format="compact"] [data-espace="joueur"] .affiche-clan h3 { font-size: 1.45rem; }
+[data-format="compact"] .fiche-joueur { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 12px; padding: 14px; }
+[data-format="compact"] .fiche-joueur h3 { display: none; }
+[data-format="compact"] .fiche-joueur .cartouche { padding: 0; border-top: 0; margin: 0; }
+@media (max-width: 560px) {
+  .mois-entete button { font-size: .8rem; padding-inline: 7px; }
+  .mois-entete h3 { font-size: .95rem; }
+  .agenda-mpp { padding: 10px; }
+  .mois-mpp { gap: 3px; }
+  .mois-mpp > span { font-size: .86rem; }
+  .mois-mpp button { min-height: 38px; padding: 0; }
+  .creneaux { gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .creneau { padding: 10px; font-size: .83rem; }
+  .preavis-mpp { top: 4px; }
+  .preavis-mpp button { width: 100%; }
+}
+@media (max-width: 560px) and (max-height: 645px) {
+  body:has([data-espace="visiteur"]) { padding-block: 6px; }
+  [data-espace="visiteur"] .logo-zone { min-height: 150px; padding-block: 10px; gap: 6px; }
+  [data-espace="visiteur"] .bienvenue strong { font-size: 1.42rem; margin-top: 3px; }
+  [data-espace="visiteur"] .espace { padding-block: 13px; }
+  [data-espace="visiteur"] .wg-vue { gap: 13px; }
+  [data-espace="visiteur"] .wg-entete { gap: 5px; }
+  [data-espace="visiteur"] .entree-privee { padding-top: 5px; }
 }

@@ -86,10 +86,11 @@ async function simuler(page, ouvert = true, serviceLocal = null) {
     if (suivi.panne) return repondre({ etat: "indisponible" }, 503);
     if (suivi.revoque) return repondre({ etat: "refus" }, 403);
     if (action === "moi") return repondre({
-      etat: "actif", pseudo: "Eclaireur_07", grade: suivi.grade, wot: suivi.wot,
+      etat: "actif", pseudo: "Eclaireur_07", grade: suivi.grade, wot: suivi.wot, repere: suivi.repere,
       droits: { valider: suivi.valider, discord: true, presence: suivi.droitsForces || suivi.grade < 11,
         competitions: suivi.droitsForces || suivi.grade <= 4, presencesGenerales: suivi.droitsForces || suivi.grade <= 4 }
     });
+    if (action === "clan" && suivi.clan) return suivi.clan(b, repondre);
     if (action === "file") return repondre({ etat: "file", dossiers: suivi.dossiers });
     if (action === "decider") {
       const d = suivi.dossiers.find((x) => x.dossier === b.dossier && x.revision === b.revision);
@@ -348,6 +349,8 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await officier.goto(site);
     await connecter(officier).click();
     await expect(titre(officier, "En attente de validation")).toBeVisible();
+    await expect(officier.getByRole("timer")).toContainText("Temps restant");
+    await expect(page.getByRole("timer")).toHaveCount(0);
     const [profilPrive] = await lire("select id from public.joueurs where pseudo=$1", [membre.nom]);
     await confirmerDepuisDirection(page, { db, lire, banc, clan, consulter, exclure: Number(profilPrive.id) }, chef);
     await expect(titre(officier, "En attente de validation")).toBeVisible();
@@ -375,7 +378,9 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await expect(page.getByText("Compétition créée.")).toBeVisible();
     await verifierVue(page);
     await bouton(page, "Retour au profil").click();
+    await expect(bouton(page, "Indiquer ma présence")).toBeVisible();
     await bouton(page, "Mes présences").click();
+    await expect(page.getByRole("region", { name: "Calendrier mensuel" })).toBeVisible();
     await page.getByRole("button", { name: /Répondre pour Coupe des Alpes/ }).click();
     await page.getByLabel("Ma réponse").selectOption("Présent");
     await page.getByLabel("22:00").uncheck();
@@ -386,6 +391,11 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await bouton(page, "Présences du clan").click();
     await page.locator("section").filter({ hasText: "Coupe des Alpes" }).getByRole("button", { name: "Voir la feuille" }).click();
     await expect(page.getByText("Présent · 20:30 · 21:15")).toBeVisible();
+    await expect(page.locator(".creneau strong")).toHaveText(["Présents · 1", "Présents · 1", "Présents · 0"]);
+    await page.getByLabel("Effectif visé par créneau").fill("3");
+    await expect(page.locator(".manque")).toHaveText(["À pourvoir · 2","À pourvoir · 2","À pourvoir · 3"]);
+    await page.getByLabel("Disponibilité", { exact:true }).selectOption("22:00");
+    await expect(page.locator(".wg-feuille li:visible")).toHaveCount(0);
     await verifierVue(page);
     await bouton(page, "Retour aux dates").click();
     await bouton(page, "Retour au profil").click();
@@ -426,6 +436,12 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await page.getByRole("dialog").getByRole("button", { name: "Reconfirmer", exact: true }).click();
     await expect(page.getByText("Présence reconfirmée.")).toBeVisible();
     expect(await lire("select 1 from mpp_wg.suivis")).toEqual([]);
+    await lire("update public.dates_competition set date_competition=current_date-2 where id in (select date_competition_id from public.presences where joueur_id=$1)", [profilPrive.id]);
+    await bouton(page, "Retour au profil").click();
+    await page.locator(".historique-mpp summary").click();
+    await expect(page.locator(".historique-mpp .wg-feuille")).toContainText("Coupe des Alpes");
+    await expect(page.locator(".chiffres-mpp strong")).toHaveText(["1","0","0"]);
+    await bouton(page, "Mes présences").click();
     banc.verifier();
     membre.panne = true;
     await bouton(page, "Actualiser").click();
@@ -442,4 +458,54 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
   } finally {
     await db.close();
   }
+});
+
+test("Brouillon après expiration et panne, reprise réservée au dossier et sans double création", async ({ page }) => {
+  const suivi = await simuler(page);
+  suivi.repere = alea();
+  const envois = [];
+  suivi.clan = (b, r) => {
+    if (b.action === "accueil") return r({ etat: "ok", jours: [], historique: [], lie: true, active: true });
+    if (b.action === "competitions") return r({ etat: "ok", competitions: [] });
+    if (b.action === "creer") {
+      envois.push(b.operation);
+      return envois.length === 1 ? r({ etat: "indisponible" }, 503) : r({ etat: "ok" });
+    }
+    return r({}, 403);
+  };
+  await page.clock.install();
+  await page.goto(site);
+  await connecter(page).click();
+  await bouton(page, "Compétitions").click();
+  await bouton(page, "Nouvelle compétition").click();
+  const nom = page.getByLabel("Nom de la compétition");
+  await nom.fill("Défi des officiers");
+  await page.getByLabel("Date de jeu").fill("2030-01-15");
+  await page.getByLabel("Horaires de Paris").fill("20:30, 21:15");
+  await page.clock.fastForward(545000);
+  await bouton(page, "Poursuivre la session").click();
+  await expect(page.locator(".preavis-mpp")).toHaveCount(0);
+  await page.clock.fastForward(580000);
+  await page.getByLabel("Description", { exact: true }).fill("Défense");
+  await page.clock.fastForward(21000);
+  await connecter(page).click();
+  await bouton(page, "Reprendre le brouillon").click();
+  await expect(nom).toHaveValue("Défi des officiers");
+  await expect(page.getByLabel("Description", { exact: true })).toHaveValue("Défense");
+  await bouton(page, "Créer la compétition").click();
+  await bouton(page, "Réessayer").click();
+  await bouton(page, "Reprendre le brouillon").click();
+  await expect(nom).toHaveValue("Défi des officiers");
+  await bouton(page, "Créer la compétition").click();
+  await expect(page.getByText("Compétition créée.")).toBeVisible();
+  expect(envois).toHaveLength(2);
+  expect(envois[0]).toBe(envois[1]);
+  await bouton(page, "Nouvelle compétition").click();
+  await nom.fill("Autre brouillon");
+  suivi.repere = alea();
+  await page.reload();
+  await expect(titre(page, "Eclaireur_07")).toBeVisible();
+  await expect(bouton(page, "Reprendre le brouillon")).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("mpp.competition.brouillon"))).toBeNull();
+  expect(suivi.erreurs).toEqual([]);
 });

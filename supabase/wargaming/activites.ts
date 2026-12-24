@@ -29,6 +29,7 @@ const formats = new Map<string, [number, string]>([
   ["modifierRappels", [10, "revision active"]],
   ["reconfirmer", [10, "jour version dossier"]],
   ["planning", [10, ""]],
+  ["accueil", [10, ""]],
   ["presence", [10, "jour version statut horaires"]],
   ["generales", [4, "jour version"]],
   ["competitions", [4, ""]],
@@ -437,6 +438,29 @@ export async function activite(b: Objet, c: Config): Promise<Objet> {
       valider(b, m.grade);
       let resultat: Objet;
       switch (b.action) {
+        case "accueil": {
+          const agenda = await planning(q, m, { action: "planning" });
+          const prefs = await mesRappels(q, m, { action: "preferences" });
+          // Uniquement les réponses du demandeur pour les publics encore autorisés.
+          const historique = await q(
+            `select c.nom,d.date_competition::text as date,p.statut
+             from public.presences p join public.dates_competition d on d.id=p.date_competition_id
+             join public.competitions c on c.id=d.competition_id
+             where p.joueur_id=$1 and d.date_competition < (clock_timestamp() at time zone 'Europe/Paris')::date
+             and p.statut in ('Présent','Remplaçant','Absent')
+             and c.statut in ('Ouverte','Fermée','Archivée')
+             and app_private.competition_autorisee(mpp_wg.role_site($2::integer),c.roles_autorises)
+             order by d.date_competition desc,d.id desc limit 30`,
+            [m.joueur, m.grade],
+          );
+          resultat = {
+            ...agenda,
+            historique,
+            lie: prefs.lie,
+            active: prefs.active,
+          };
+          break;
+        }
         case "preferences":
         case "modifierRappels":
           resultat = await mesRappels(q, m, b);

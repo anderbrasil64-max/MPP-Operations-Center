@@ -5,7 +5,7 @@ import YAML from "yaml";
 
 const source = await readFile(".github/workflows/deploy-pages.yml", "utf8");
 const workflow = YAML.parse(source);
-const expectedRelease = "DEPLOY ALPHA 0.13.0 - Security & Reliability";
+const expectedRelease = "DEPLOY ALPHA 0.14.0 - Interface MPP";
 const requiredInputs = Object.freeze({
   release_confirmation: "string",
   backend_migrations_ready: "boolean",

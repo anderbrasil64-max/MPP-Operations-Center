@@ -72,7 +72,7 @@ async function simuler(page) {
       if(h["x-mpp-direction"]!=="web" || req.method()!=="POST") suivi.erreurs.push("web");
       suivi.appels.push(corps.action);
       if (suivi.interdit) return repondre({},403);
-      if (corps.action==="tableau") return repondre({ etat:"file",dossiers:suivi.dossiers,demandes:suivi.demandes,
+      if (corps.action==="tableau") return repondre({ etat:"file",dossiers:suivi.dossiers,demandes:suivi.demandes,renouveler:suivi.expire,
         bilan:{actifs:12,lies:7,ouvertes:1},dates:[{nom:"Coupe des Alpes",jour:"2027-01-17"}],fin:suivi.fin });
       if (corps.action==="examinerMembre" && corps.dossier===dossier.dossier)
         return repondre({etat:"apercu",pseudo:dossier.pseudo,grade:9,promotion:false,reference,fin:Date.now()+110000});
@@ -175,4 +175,27 @@ test("Un refus du serveur ou une expiration supprime la vue privée",async({page
   await expect(page.getByText("Coupe des Alpes",{exact:true})).toHaveCount(0);
   expect(s.erreurs).toEqual([]);
   expect(s.appels.filter(v=>v==="sortie")).toHaveLength(2);
+});
+
+test("La file se recharge à l’ouverture, préserve la recherche et affiche les preuves expirées", async ({page})=>{
+  const s = await simuler(page);
+  const premier = s.dossiers.pop();
+  await page.clock.install();
+  await premiere(page,s);
+  await seconde(page,s);
+  await expect(titre(page,"Tableau de bord")).toBeVisible();
+  s.dossiers.push(premier);
+  await bouton(page,"Toutes les demandes").click();
+  await expect(bouton(page,"Examiner Alpin_27")).toBeVisible();
+  const recherche = page.getByLabel("Rechercher un membre");
+  await recherche.fill("Chef");
+  s.expire = [{ pseudo: "Chef_01" }];
+  await page.clock.fastForward(26000);
+  await expect(page.getByText("Reconnexion Wargaming requise")).toBeVisible();
+  await expect(recherche).toHaveValue("Chef");
+  await expect(bouton(page,"Examiner Chef_01")).not.toBeVisible();
+  await verifier(page);
+  await page.clock.fastForward(900000);
+  await expect(acces(page)).toBeVisible();
+  expect(s.appels).not.toContain("confirmerMembre");
 });

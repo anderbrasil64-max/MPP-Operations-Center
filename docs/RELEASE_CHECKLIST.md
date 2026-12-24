@@ -1,4 +1,12 @@
-# Checklist de release Alpha 0.13.0
+# Publication de test Alpha 0.14.0
+
+Pour cette version, la base reste au niveau Wargaming seul. Ne rejouer ni migration, ni amorçage, ni tâche planifiée. Conserver les paramètres propres au projet des deux points d’entrée déployés et les protections JWT existantes. Vérifier le retour Wargaming, la preuve de cinq minutes, les trois profils, les refus et les expirations sur copie. Aucun envoi Discord réel pendant les essais.
+
+Après validation des contrôles, déployer les seules extensions de mpp-comptes-wg et mpp-direction-session, vérifier leurs réponses puis lancer Pages depuis main avec la phrase de la version et les six attestations. Contrôler le contenu du site et la disponibilité des services.
+
+Pour revenir à la version précédente, créer un commit inverse à partir du point de retour 9ebc7bb, vérifier les tests et republier l’interface 0.13.0.16. Les anciens clients restent compatibles avec les services 0.14.0. Rétablir les fichiers antérieurs des deux services si nécessaire, en conservant les configurations privées. Ne pas restaurer de données ni de codes de connexion.
+
+## Liste historique Alpha 0.13.0
 
 Consulter d’abord la [préparation de production](PREPARATION_PRODUCTION.md). Les contrôles historiques ci-dessous documentent aussi l’ancien parcours. Les opérations de bootstrap et de bascule déjà effectuées ne sont pas à rejouer. Aucun ancien rôle SuperAdmin ne donne accès à la direction privée. Une vérification préparée ne vaut pas exécution.
 

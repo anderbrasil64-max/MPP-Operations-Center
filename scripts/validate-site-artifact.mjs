@@ -5,11 +5,17 @@ const root = path.resolve("site-dist");
 const expected = new Set([
   ".nojekyll",
   "CNAME",
-  "app.js",
   "images/logo_mpp_280.webp",
-  "images/mpp-alpes.jpg",
+  "images/alpes-1200.webp",
+  "images/alpes-1920.webp",
+  "images/mpp-192.png",
+  "images/mpp-512.png",
+  "mpp.webmanifest",
   "index.html",
   "js/config.js",
+  "js/demarrer.js",
+  "js/brouillon.mjs",
+  "js/calendrier.mjs",
   "js/acces-wg.mjs",
   "js/admin-auth.mjs",
   "js/administration.mjs",
@@ -28,9 +34,6 @@ const expected = new Set([
   "js/state.js",
   "js/ui.js",
   "style.css",
-  "supabase.js",
-  "vendor/LICENSE.supabase-js.txt",
-  "vendor/supabase-js-2.95.0.min.js"
 ]);
 const forbiddenPath = /(^|\/)(?:direction|supabase|migrations|functions|\.git|\.github|tests?|scripts?|docs?|node_modules)(?:\/|$)|\.(?:sql|ts|env|bak|backup|key|pem)$/i;
 
