@@ -340,31 +340,39 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
               authorization:"Bearer "+id.ticket+".a.b",...entetes}
           }));
           assert.equal((await lireFile({origin:siteMPP})).status,403);
+          const web={origin:siteMPP,"x-mpp-direction":"web"};
+          const acces=await lireFile(web);
+          assert.equal(acces.status,200);
+          assert.equal(acces.headers.get("access-control-allow-origin"),siteMPP);
+          assert.equal(acces.headers.has("access-control-allow-credentials"),false);
+          assert.equal((await lireFile({...web,cookie:"essai"})).status,403);
+          assert.equal((await lireFile({...web,"x-mpp-session":id.ticket})).status,403);
+          const autre=await lireFile({...web,origin:siteMPP+".invalid"});
+          assert.equal(autre.status,403);
+          assert.equal(autre.headers.has("access-control-allow-origin"),false);
+          const prevol=(origineWeb,methode="POST",plus="")=>route(new Request(origine+"/functions/v1/mpp-direction-session/direction",{
+            method:"OPTIONS",headers:{origin:origineWeb,"access-control-request-method":methode,
+              "access-control-request-headers":"apikey,authorization,content-type,x-mpp-direction"+plus}
+          }));
+          assert.equal((await prevol(siteMPP)).status,204);
+          assert.equal((await prevol(siteMPP,"PUT")).status,403);
+          assert.equal((await prevol(siteMPP,"POST",",x-mpp-session")).status,403);
+          assert.equal((await prevol("null")).status,403);
+          assert.equal((await lireFile({"x-mpp-direction":"web"})).status,403);
+          const tableau = await route(new Request(origine+"/functions/v1/mpp-direction-session/direction",{
+            method:"POST",body:'{"action":"tableau"}',
+            headers:{...web,"content-type":"application/json",authorization:"Bearer "+id.ticket+".a.b"}
+          }));
+          assert.equal(tableau.headers.get("access-control-allow-origin"),siteMPP);
+          assert.equal((await tableau.json()).etat,"file");
+          const stats=await requete({action:"tableau"});
+          assert.equal(stats.etat,"file");
+          assert.deepEqual(Object.keys(stats.bilan).sort(),["actifs","lies","ouvertes"]);
+          assert.ok(Array.isArray(stats.dates)&&stats.dates.length<=5);
+          assert.equal((await requete({action:"tableau",compte:1})).etat,"refus");
           assert.equal((await lireFile({cookie:"interdit"})).status,403);
           assert.equal((await lireFile({"content-length":"513"})).status,403);
           assert.equal((await (await lireFile()).json()).etat,"file");
-          const url = origine+"/functions/v1/mpp-direction-session/direction";
-          const prevol = (origin, noms) => route(new Request(url,{method:"OPTIONS",headers:{
-            origin, "access-control-request-method":"POST", "access-control-request-headers":noms
-          }}));
-          const permis = "authorization,apikey,content-type,x-mpp-direction";
-          const pre = await prevol(siteMPP,permis);
-          assert.equal(pre.status,204);
-          assert.equal(pre.headers.get("access-control-allow-origin"),siteMPP);
-          assert.equal((await prevol("https://example.invalid",permis)).status,403);
-          assert.equal((await prevol(siteMPP,permis+",x-mpp-session")).status,403);
-          assert.equal((await lireFile({"x-mpp-direction":"web"})).status,403);
-          const web = {origin:siteMPP,"x-mpp-direction":"web"};
-          assert.equal((await lireFile({...web,cookie:"refus"})).status,403);
-          assert.equal((await lireFile({...web,"x-mpp-session":"refus"})).status,403);
-          const tableau = await route(new Request(url,{method:"POST",body:'{"action":"tableau"}',
-            headers:{...web,"content-type":"application/json",authorization:"Bearer "+id.ticket+".a.b"}}));
-          assert.equal(tableau.headers.get("access-control-allow-origin"),siteMPP);
-          const synthese = await tableau.json();
-          assert.equal(synthese.etat,"file");
-          assert.ok(Array.isArray(synthese.dates));
-          assert.deepEqual(Object.keys(synthese.bilan).sort(),["actifs","lies","ouvertes"]);
-          assert.equal((await requete({action:"tableau",grade:1})).etat,"refus");
           const d = await requete(examiner);
           assert.equal(d.etat,"apercu");
           assert.equal(d.pseudo,commandant.nom);

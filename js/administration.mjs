@@ -212,7 +212,7 @@ export function administration({ accueil, ecran, config, grades }) {
         if (vue.etat !== "apercu" || vue.pseudo !== d.pseudo || vue.grade !== d.grade ||
             vue.promotion !== d.promotion || !grades[vue.grade] || !vue.reference || vue.fin <= maintenant()) {
           occupe = false;
-          return charger("Dossier modifié ou vérification indisponible. Aucun accord transmis.");
+          return await charger("Dossier modifié ou vérification indisponible. Aucun accord transmis.");
         }
         const accord = await window.MPPUI.confirmer(vue.promotion ? "Valider la promotion ?" : "Valider l’inscription ?",
           vue.pseudo + " · " + grades[vue.grade] + ". Le clan et le grade seront revérifiés avant validation.",
@@ -220,17 +220,19 @@ export function administration({ accueil, ecran, config, grades }) {
         if (ferme) return;
         if (vue.fin <= maintenant()) {
           occupe = false;
-          return charger("Le délai est écoulé. Examine à nouveau le dossier.");
+          return await charger("Le délai est écoulé. Examine à nouveau le dossier.");
         }
         ecriture = accord;
         r = await session.appeler({ action: "confirmerMembre", reference: vue.reference, accord });
       }
+      if (ferme) return;
       occupe = false;
-      const resultat = { valide: "Validation enregistrée.", annule: "Décision annulée.", ok: "Liaison Discord validée." };
-      return charger(Object.hasOwn(resultat, r.etat) ? resultat[r.etat] : "Décision non confirmée. Vérifie la liste.");
+      return await charger(r.etat === "valide" ? "Validation enregistrée. Le membre peut se reconnecter." :
+        r.etat === "annule" ? "Décision annulée." : r.etat === "ok" ? "Liaison Discord validée." :
+          "Décision non confirmée. Vérifie les demandes avant de réessayer.");
     } catch {
-      await sortir(ecriture ? "Réponse interrompue. Vérifie la liste avant de réessayer." :
-        "Session interrompue. Reconnecte-toi pour consulter les demandes.", true);
+      await sortir(ecriture ? "Réponse interrompue. Vérifie les demandes avant tout nouvel accord." :
+        "Session indisponible. Reconnecte-toi pour consulter les demandes.", true);
     } finally {
       verrou.removeAttribute("aria-busy");
       occupe = false;
@@ -245,7 +247,7 @@ export function administration({ accueil, ecran, config, grades }) {
       if (ferme || !ok) return;
       const r = await session.appeler({ action: "decider", demande: d.demande, accord: false });
       occupe = false;
-      return charger(r.etat === "ok" ? "Liaison refusée." : "Décision non confirmée. Vérifie la liste.");
+      return await charger(r.etat === "ok" ? "Liaison refusée." : "Décision non confirmée. Vérifie la liste.");
     } catch { await sortir("Réponse interrompue. Vérifie la liste avant de réessayer.", true); }
     finally { occupe = false; }
   }

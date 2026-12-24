@@ -94,6 +94,7 @@ export async function demarrerAcces() {
           ["Gestion du clan", liens.gestionClan]
         ]
       });
+      zone.querySelector("h2")?.focus({ preventScroll: true });
     }
     minuterie = setTimeout(() => {
       window.MPPDialog.fermer(true);
@@ -179,25 +180,27 @@ export async function demarrerAcces() {
         dossiers.length ? element("ul", {}, dossiers.map(demande)) : texte("Aucune demande en attente.")
       ]);
     }
-    const raccourcis = [...liens.personnel, ...liens.gestionClan];
-    const acces = raccourcis.map(([nom, , ic, lancer]) => secondaire(nom, lancer, ic));
     const icone = window.MPPIcons.creerIcone;
-    const calendrier = liens.personnel.find(([nom]) => nom === "Mes présences");
+    const ligne = (iconeNom, classe, libelle, valeur) => element("div", { className: "cartouche " + classe }, [
+      icone(iconeNom), element("div", {}, [element("span", {}, libelle), element("strong", {}, valeur)])
+    ]);
+    const jouer = liens.personnel.find(([k]) => k === "Mes présences");
+    const discord = liens.personnel.find(([k]) => k === "Discord");
     const banniere = element("section", { className: "affiche-clan" }, [
       element("span", { className: "surtitre" }, [icone("trophy"), "World of Tanks"]),
-      element("h3", {}, calendrier ? "Mes compétitions" : "Même Pas Peur"),
-      element("p", { className: "accroche" }, calendrier ?
-        "Consulte les prochaines dates et indique tes disponibilités." : "Bienvenue dans l’espace du clan."),
-      calendrier && bouton("Voir le calendrier", calendrier[3], { icon: "calendar" })
-    ]);
-    const ligne = (ic, classe, nom, valeur) => element("div", { className: "cartouche " + classe }, [
-      icone(ic), element("div", {}, [element("span", {}, nom), element("strong", {}, valeur)])
+      element("h3", {}, jouer ? "Mes compétitions" : "Mon espace clan"),
+      element("p", { className: "accroche" }, jouer
+        ? "Consulte les prochaines dates et indique tes disponibilités."
+        : "Retrouve le clan sur Discord et suis l’évolution de ton grade."),
+      jouer ? bouton("Voir le calendrier", jouer[3], { icon: "calendar" }) :
+        discord && bouton("Lier mon compte Discord", discord[3], { icon: "discord" })
     ]);
     const fiche = element("section", { className: "fiche-joueur" }, [
       element("h3", {}, "Mon profil"), ligne("users", "membre", "Pseudo", p.pseudo),
       ligne("shield-check", "grade", "Grade MPP", grades[p.grade]),
-      ligne("trophy", "lie", "World of Tanks", grades[p.wot])
+      ligne("trophy", "membre", "World of Tanks", grades[p.wot])
     ]);
+    const acces = [...liens.personnel, ...liens.gestionClan].map(([nom, , ic, lancer]) => secondaire(nom, lancer, ic));
     membre("Accueil du clan", p.pseudo,
       element("div", { className: "sous-entete" }, [
         texte(new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })),

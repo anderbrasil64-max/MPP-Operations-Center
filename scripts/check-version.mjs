@@ -22,7 +22,6 @@ assert.equal(JSON.parse(packageJson).version, "0.13.0-rc.16");
 assert.ok(app.includes(`./js/acces-wg.mjs?v=${version}`));
 assert.ok((await readFile("js/acces-wg.mjs", "utf8")).includes(`./client-wargaming.mjs?v=${version}`));
 assert.ok((await readFile("js/acces-wg.mjs", "utf8")).includes(`./activites-wg.mjs?v=${version}`));
-
 assert.ok((await readFile("js/acces-wg.mjs", "utf8")).includes(`./administration.mjs?v=${version}`));
 assert.ok((await readFile("js/administration.mjs", "utf8")).includes(`./admin-auth.mjs?v=${version}`));
 

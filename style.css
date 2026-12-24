@@ -604,7 +604,7 @@ body:has(#modal-overlay) { overflow: hidden; }
 .vue-direction .accueil-grille { grid-template-columns: minmax(0,1.7fr) minmax(320px,1fr); margin: 0; }
 .vue-direction .affiche-clan { min-height: 270px; padding: clamp(20px,2.5vw,36px); }
 .vue-direction .affiche-clan .accroche { max-width: min(64%, 295px); }
-.vue-direction .bloc-direction { grid-column: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vue-direction .bloc-direction { display: flex; flex-direction: column; gap: 10px; min-width: 0; grid-column: auto; }
 .bloc-direction h3 { margin-bottom: 6px; }
 .bloc-direction .bouton-discret { align-self: flex-start; margin: auto 0 -7px -8px; color: var(--accent); }
 .bloc-direction .cartouche { padding-block: 6px; }

@@ -247,16 +247,14 @@ export function creerActivites({
   return (p) => {
     const personnel = [], gestionClan = [];
     if (p.grade < 11 && p.droits?.presence === true) {
-      personnel.push(["Mes présences", "Calendrier personnel", "calendar", () => planning()]);
-      personnel.push(["Mes rappels", "Rappels privés", "calendar-check", () => rappels()]);
+      personnel.push(["Mes présences", "Calendrier personnel", "calendar", () => planning()],
+        ["Mes rappels", "Rappels privés", "message-circle", () => rappels()]);
     }
     if (p.droits?.discord === true) personnel.push(["Discord", "Liaison Discord", "discord", () => discord()]);
-    if (p.grade <= 4 && p.droits?.presencesGenerales === true) {
+    if (p.grade <= 4 && p.droits?.presencesGenerales === true)
       gestionClan.push(["Présences du clan", "Feuilles de présence", "users", () => gestion(true)]);
-    }
-    if (p.grade <= 4 && p.droits?.competitions === true) {
+    if (p.grade <= 4 && p.droits?.competitions === true)
       gestionClan.push(["Compétitions", "Gestion des compétitions", "trophy", () => gestion(false)]);
-    }
     return { personnel, gestionClan };
   };
 }
