@@ -17,7 +17,7 @@ Le propriétaire dispose d’une identité Auth dédiée. Il est au-dessus du co
 
 1. Sur un poste privé, utiliser PowerShell 7.3 ou ultérieur en mode STA. Le mode `essai` vérifie hors ligne les vues et le QR avec les composants locaux de Node et npm. Fournir `Projet`, `EmpreinteAdresse` et un `Dossier` de suivi privé hors du dépôt. Vérifier la concordance du projet avec la configuration publique et garder cette empreinte hors du dépôt.
 2. Réserver `inscription` et `confirmation` au premier provisionnement supervisé. L’assistant attend alors le signal local `service.pret` après validation du second facteur. Ce signal n’octroie aucun droit. Le mode `connexion` réutilise le facteur déjà vérifié et lance directement le contrôle. Inspecter le dernier état après fermeture. Vérifier la révocation si le contrôle est interrompu.
-3. Dans le paquet de déploiement privé uniquement, lier l’empreinte au titulaire Auth confirmé, au facteur et à l’adresse vérifiés indépendamment. Le point d’entrée versionné est inerte sans cette configuration. Ne fournir que `index.ts`, `session.ts`, `identite.ts` et `deno.json` de `supabase/direction/`. Conserver la vérification JWT de la passerelle. Aucun secret de projet à modifier.
+3. Dans le paquet de déploiement privé uniquement, lier l’empreinte au titulaire Auth confirmé, au facteur et à l’adresse vérifiés indépendamment. Le point d’entrée versionné reste inerte sans cette configuration. Depuis la version Alpha 0.13.0.11, ne fournir que `index.ts`, `session.ts`, `identite.ts`, `perimetre.ts` et `deno.json` de `supabase/direction/`. Conserver la vérification JWT de la passerelle. Aucun secret de projet à modifier.
 4. Si le propriétaire perd son facteur, bloquer les décisions, confirmer son identité par une procédure distincte et revoir la configuration privée après récupération. Aucun ancien rôle ou compte du clan ne sert de secours. Une modification du facteur ne doit jamais provoquer de réassociation automatique.
 5. Pour retirer le contrôle, conserver la maintenance et la suspension des tâches. Après autorisation, remplacer le point d’entrée par la version inerte avec contrôle JWT, vérifier le refus anonyme et l’absence de session restante. Préserver le compte Auth et le facteur. Aucune migration à inverser.
 
@@ -39,6 +39,14 @@ Le candidat repéré doit se connecter lui-même à Wargaming EU. Un pseudo, un 
 | Publication | Obtenir une décision d’ouverture distincte. Préparer l’artefact, l’observation des logs expurgés, les tests des rôles et le retour à la maintenance. | Maintenir ou rétablir la fermeture, isoler les tâches et vérifier les sessions. |
 
 Les 16 versions répertoriées concordaient lors de la revue. La phase 06 a son historique distinct. Aucune migration dans ce lot, aucune réparation de registre ni exécution de la phase 07. Pour une future migration, appliquer [les règles de migration](MIGRATIONS.md) et la simulation liée, sans reconduire une exception passée.
+
+## Vérification du périmètre personnel sous maintenance
+
+Le mode Windows `controle` limite le parcours à la connexion avec le facteur existant. Il n’inscrit personne et ne propose aucune opération de récupération ou de décision. Le contrôle utilise une requête POST vers `mpp-direction-session/controle` avec un objet vide. Les paramètres du serveur lient séparément le titulaire Auth et sa fiche de jeu à exclure. Le client ne choisit aucun de ces paramètres. Les deux valeurs sont absentes du dépôt.
+
+L’empreinte de la fiche porte sur le préfixe `mpp-exclusion-v1`, son identifiant et son pseudo normalisé, séparés par des deux-points. Vérifier la concordance avec une fiche unique avant installation. Un changement d’identité ou un doublon interrompt le contrôle. Le serveur lit uniquement les éléments nécessaires et vérifie que le filtre partagé avec la console refuse la fiche personnelle. Aucun numéro, rôle ou pseudo n’est renvoyé au client. L’identité de jeu n’est jamais utilisée comme justificatif d’accès administrateur.
+
+Pour conclure, la fenêtre ferme la session locale et vérifie le refus de la même requête après déconnexion. En cas d’incident de serveur, réinstaller le paquet de session antérieur avec la vérification JWT et vérifier le refus anonyme. Contrôler que la maintenance, les liaisons, les décisions et les tâches sont inchangées. Le module de décision reste exclu des deux versions.
 
 ## Vérification reproductible
 

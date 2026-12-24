@@ -4,7 +4,7 @@ param(
  [Parameter(Mandatory)][string]$Projet,
  [Parameter(Mandatory)][string]$EmpreinteAdresse,
  [Parameter(Mandatory)][string]$Dossier,
- [ValidateSet('inscription','connexion','confirmation','essai')][string]$Mode='connexion'
+ [ValidateSet('inscription','connexion','confirmation','controle','essai')][string]$Mode='connexion'
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -41,7 +41,7 @@ $script:dejaEnvoye=$false
 $script:bloque=$false
 function Appeler-ServiceMpp([string]$route,$corps,[string]$preuve=''){
  if($Mode -eq 'essai'){throw 'Réseau désactivé.'}
- if($route -cnotmatch '^/(?:auth/v1/(?:signup|verify|user|logout\?scope=local|token\?grant_type=password|factors(?:/[a-f0-9-]{36}/(?:challenge|verify))?)|functions/v1/mpp-direction-session)$'){throw 'Adresse refusée.'}
+ if($route -cnotmatch '^/(?:auth/v1/(?:signup|verify|user|logout\?scope=local|token\?grant_type=password|factors(?:/[a-f0-9-]{36}/(?:challenge|verify))?)|functions/v1/mpp-direction-session(?:/controle)?)$'){throw 'Adresse refusée.'}
  $methode=if($null -eq $corps){[Net.Http.HttpMethod]::Get}else{[Net.Http.HttpMethod]::Post}
  $req=[Net.Http.HttpRequestMessage]::new($methode,$racine+$route)
  $rep=$null
@@ -109,7 +109,7 @@ function Construire-ImageMpp([string]$uri){
  } finally{$proc.Dispose()}
 }
 [xml]$xaml=@'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="MPP   ·   Accès privé" WindowStartupLocation="CenterScreen" Width="528" SizeToContent="Height" MinWidth="420" MaxHeight="820" Background="#F4F7FC" Foreground="#122D48" FontFamily="Segoe UI" FontSize="15">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="MPP   ·   Administration privée" WindowStartupLocation="CenterScreen" Width="528" SizeToContent="Height" MinWidth="420" MaxHeight="820" Background="#F4F7FC" Foreground="#122D48" FontFamily="Segoe UI" FontSize="15">
  <ScrollViewer VerticalScrollBarVisibility="Auto">
  <StackPanel Margin="30,25">
    <TextBlock Text="MPP    /    ADMINISTRATION PRIVÉE" Foreground="#1461A6" FontWeight="SemiBold" FontSize="12"/>
@@ -140,6 +140,7 @@ $fenetre=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($xaml))
 $ui=@{}
 foreach($nom in @('titre','aide','adresse','mail','qr','saisie','label','secret','confirmer','confirmation','avis','suite','autre')){$ui[$nom]=$fenetre.FindName($nom)}
 function Presenter-AccesMpp([string]$phase){
+ if($Mode -eq 'controle' -and $phase -notin @('connexion','code','valide','termine','interrompu')){throw 'Écran indisponible.'}
  $script:phase=$phase
  $ui.secret.Clear()
  $ui.confirmation.Clear()
@@ -169,8 +170,14 @@ function Presenter-AccesMpp([string]$phase){
     $ui.saisie.Visibility='Visible'
     $ui.label.Content='Mot de passe privé'
     $ui.suite.Content='Continuer'
-    $ui.autre.Content='J''ai reçu le lien de confirmation'
-    $ui.autre.Visibility='Visible'
+    if($Mode -eq 'controle'){
+       $ui.titre.Text='Vérifier mon accès administrateur'
+       $ui.aide.Text='Connecte-toi avec ton adresse privée et ton mot de passe MPP. Après le code de ton application, le serveur vérifiera ta fiche personnelle puis fermera la session. Aucune décision ne sera prise.'
+       $ui.suite.Content='Continuer vers le second facteur'
+    }else{
+       $ui.autre.Content='J''ai reçu le lien de confirmation'
+       $ui.autre.Visibility='Visible'
+    }
     $null=$ui.mail.Focus()
  }
  'confirmation' {
@@ -208,9 +215,18 @@ function Presenter-AccesMpp([string]$phase){
     $ui.aide.Text='Garde cette fenêtre ouverte pour le contrôle de ta session privée. Elle se fermera à expiration. Aucune décision sur les joueurs ne sera possible.'
     $ui.suite.Content='Fermer et me déconnecter'
  }
+ 'interrompu' {
+    $ui.titre.Text='Vérification interrompue'
+    $ui.aide.Text='Le contrôle n''a pas abouti. Ferme cette fenêtre. Aucune décision sur les joueurs n''a été prise.'
+    $ui.suite.Content='Fermer'
+ }
  'termine' {
     $ui.titre.Text='Contrôle terminé'
     $ui.aide.Text='Ton accès administrateur est vérifié. La session a été fermée et sa réutilisation a été refusée. Le site reste en maintenance.'
+    if($Mode -eq 'controle'){
+       $ui.titre.Text='Accès administrateur vérifié'
+       $ui.aide.Text="✓  Double authentification validée`n✓  Fiche personnelle exclue des décisions`n✓  Session fermée et réutilisation refusée`n`nLe site reste en maintenance. Aucun droit attribué."
+    }
     $ui.suite.Content='Fermer'
  }
  }
@@ -223,7 +239,7 @@ function Confirmer-CompteMpp($r){
  $profil=Appeler-ServiceMpp '/auth/v1/user' $null $script:session
  if($profil.id -cne $script:acteur -or (Calculer-EmpreinteMpp $profil.email) -cne $EmpreinteAdresse){throw 'Profil non conforme.'}
  $facteurs=@($profil.factors|Where-Object {$_.status -eq 'verified' -and $_.factor_type -eq 'totp'})
- if($facteurs.Count -gt 1 -or ($Mode -eq 'connexion' -and $facteurs.Count -ne 1)){Retirer-SessionMpp;throw 'Facteur non conforme.'}
+ if($facteurs.Count -gt 1 -or ($Mode -in @('connexion','controle') -and $facteurs.Count -ne 1)){Retirer-SessionMpp;throw 'Facteur non conforme.'}
  if($facteurs.Count -eq 1){$script:facteur=$facteurs[0].id;Presenter-AccesMpp 'code';return}
  $enroler=Appeler-ServiceMpp '/auth/v1/factors' @{factor_type='totp';issuer='MPP';friendly_name=('Direction MPP '+(Get-Date -Format 'ddHHmmss'))} $script:session
  $script:facteur=$enroler.id
@@ -286,16 +302,29 @@ function Poursuivre-AccesMpp {
  default {$fenetre.Close()}
  }
 }
+function Tester-ReponseDirectionMpp($service){
+ if($null -eq $service){return $false}
+ $cles=($service.PSObject.Properties.Name | Sort-Object) -join ','
+ return ($cles -ceq 'decisions,etat,exclusion,maintenance' -and
+    $service.etat -is [string] -and $service.etat -ceq 'prive' -and
+    $service.maintenance -is [bool] -and $service.maintenance -and
+    $service.exclusion -is [bool] -and $service.exclusion -and
+    $service.decisions -is [bool] -and !$service.decisions)
+}
 function Verifier-PasserelleMpp {
  if($script:bloque -or $script:phase -ne 'valide'){return}
- if($Mode -ne 'connexion' -and !(Test-Path -LiteralPath $pret)){return}
+ if($Mode -notin @('connexion','controle') -and !(Test-Path -LiteralPath $pret)){return}
  $script:bloque=$true
  $e='/functions/v1/mpp-direction-session'
+ if($Mode -eq 'controle'){$e+='/controle'}
  $jeton=$script:session
  try{
     $service=Appeler-ServiceMpp $e @{} $jeton
     if($service.etat -cne 'prive' -or $service.decisions -ne $false -or $service.maintenance -ne $true){throw 'Réponse non conforme.'}
-    Marquer-EtapeMpp 'passerelle_valide'
+    if($Mode -eq 'controle'){
+      if(!(Tester-ReponseDirectionMpp $service)){throw 'Contrôle de la fiche non confirmé.'}
+      Marquer-EtapeMpp 'exclusion_valide'
+    }else{Marquer-EtapeMpp 'passerelle_valide'}
     $null=Appeler-ServiceMpp '/auth/v1/logout?scope=local' @{} $jeton
     $script:session=$null
     $interdit=$false
@@ -303,6 +332,13 @@ function Verifier-PasserelleMpp {
     if(!$interdit){Marquer-EtapeMpp 'revocation_a_verifier';throw 'Fermeture à contrôler.'}
     Presenter-AccesMpp 'termine'
  }catch{
+    if($Mode -eq 'controle'){
+      $motif=if($script:probleme){$script:probleme}else{'reponse'}
+      Presenter-AccesMpp 'interrompu'
+      Marquer-EtapeMpp ('controle_'+$motif)
+      Retirer-SessionMpp
+      return
+    }
     $ui.avis.Text=if($Mode -eq 'connexion'){'Contrôle incomplet. Ferme cette fenêtre et vérifie la fermeture de ta session avant un nouvel essai.'}else{'Le contrôle de la passerelle nécessite une vérification. Garde cette fenêtre ouverte.'}
     if($script:session){Marquer-EtapeMpp ('passerelle_'+$script:probleme)}
  }finally{$jeton=$null}
@@ -331,17 +367,27 @@ $ui.suite.Add_Click({
  try{Poursuivre-AccesMpp}catch{Traiter-ErreurMpp}finally{$ui.suite.IsEnabled=$true}
 })
 $ui.autre.Add_Click({
+ if($Mode -eq 'controle'){return}
  if($script:phase -eq 'connexion'){Presenter-AccesMpp 'confirmation'}else{Presenter-AccesMpp 'connexion'}
 })
 $chrono=[Windows.Threading.DispatcherTimer]::new()
 $chrono.Interval=[timespan]::FromSeconds(1)
 $chrono.Add_Tick({
  if([DateTime]::UtcNow -gt $script:fin){$fenetre.Close();return}
- if($Mode -ne 'connexion' -and $script:bloque -and !(Test-Path -LiteralPath $pret)){$script:bloque=$false}
+ if($Mode -notin @('connexion','controle') -and $script:bloque -and !(Test-Path -LiteralPath $pret)){$script:bloque=$false}
  Verifier-PasserelleMpp
 })
 if($Mode -eq 'essai'){
- foreach($v in @('inscription','confirmation','facteur','code','connexion','valide','termine')){Presenter-AccesMpp $v;if(!$ui.titre.Text){throw 'Vue non chargée.'}}
+ $bon=[pscustomobject]@{etat='prive';maintenance=$true;decisions=$false;exclusion=$true}
+ if(!(Tester-ReponseDirectionMpp $bon)){throw 'Contrôle local refusé.'}
+ foreach($nom in @('decisions','maintenance','exclusion')){
+    $mauvais=$bon.PSObject.Copy()
+    $mauvais.$nom=!$bon.$nom
+    if(Tester-ReponseDirectionMpp $mauvais){throw 'Réponse non conforme acceptée.'}
+ }
+ $bon|Add-Member -NotePropertyName inattendu -NotePropertyValue 1
+ if(Tester-ReponseDirectionMpp $bon){throw 'Champ supplémentaire accepté.'}
+ foreach($v in @('inscription','confirmation','facteur','code','connexion','valide','termine','interrompu')){Presenter-AccesMpp $v;if(!$ui.titre.Text){throw 'Vue non chargée.'}}
  $img=Construire-ImageMpp 'otpauth://totp/Exemple?issuer=MPP'
  if($img.PixelWidth -le 28){throw 'Image vide.'}
  $faux="$racine/auth/v1/verify?token="+('a'*32)+'&type=signup'
@@ -354,10 +400,10 @@ if($Mode -eq 'essai'){
  $http.Dispose()
  exit
 }
-$fenetre.Add_ContentRendered({Presenter-AccesMpp $Mode;$null=$fenetre.Activate();$chrono.Start()})
+$fenetre.Add_ContentRendered({if($Mode -eq 'controle'){Presenter-AccesMpp 'connexion'}else{Presenter-AccesMpp $Mode};$null=$fenetre.Activate();$chrono.Start()})
 $fenetre.Add_Closed({
  $chrono.Stop()
- if($script:phase -ne 'termine'){Marquer-EtapeMpp ('ferme_'+$script:phase)}
+ if($script:phase -notin @('termine','interrompu')){Marquer-EtapeMpp ('ferme_'+$script:phase)}
  Retirer-SessionMpp
  $ui.qr.Source=$null
  $ui.secret.Clear()

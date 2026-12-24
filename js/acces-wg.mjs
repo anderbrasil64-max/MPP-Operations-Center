@@ -1,5 +1,5 @@
-import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.10";
-import { creerActivites } from "./activites-wg.mjs?v=0.13.0.10";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.11";
+import { creerActivites } from "./activites-wg.mjs?v=0.13.0.11";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",

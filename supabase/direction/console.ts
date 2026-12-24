@@ -2,6 +2,7 @@
 // La passerelle privée vérifie le fournisseur et remet une identité de confiance.
 // Aucun rôle, numéro de joueur ou UUID Auth ne vient du formulaire.
 import type { Lire } from "../wargaming/comptes.ts";
+import { cibleAutorisee } from "./perimetre.ts";
 import { appliquerDecision, attenteDiscord } from "../wargaming/discord.ts";
 import {
   exiger,
@@ -205,7 +206,7 @@ export function creerDirection(config: Configuration) {
         );
         exiger(
           cible && positif(Number(cible.compte)) &&
-            positif(Number(cible.joueur)),
+            cibleAutorisee(exclure, Number(cible.joueur)),
           "refus",
         );
         return cible;
@@ -222,6 +223,7 @@ export function creerDirection(config: Configuration) {
         await q("set local lock_timeout='3s'", []);
         await verifier(q, preuve, origine);
         const joueur = Number(debut.joueur);
+        exiger(cibleAutorisee(exclure, joueur), "refus");
         await q("select app_private.verrou_auth_joueur($1)", [joueur]);
         const [d] = await q(
           "select r.discord_id,r.discord_username,l.compte,l.joueur,l.grade,l.wot,l.revision" +

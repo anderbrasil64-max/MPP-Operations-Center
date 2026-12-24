@@ -24,15 +24,31 @@ export async function verifierDirection({ sessions, joueurs, lire, banc, clan, c
   const valide=await verifier();
   assert.equal(valide.status,200);
   assert.deepEqual(await valide.json(),{etat:"prive",maintenance:true,decisions:false});
+  const [profil]=await lire("select id,lower(btrim(pseudo)) as nom from public.joueurs where id=$1",[officier.joueur]);
+  const repereFiche=createHash("sha256").update(["mpp-exclusion-v1",profil.id,profil.nom].join(":")).digest("hex");
+  const controleFiche=async (empreinte=repereFiche) => {
+    const verif=creerVerification(origine,repere,async p=>p===preuve?claims:null,lire,empreinte);
+    return verif(new Request(origine+"/functions/v1/mpp-direction-session/controle",{
+      method:"POST",body:"{}",headers:{authorization:"Bearer "+preuve,"content-length":"2","content-type":"application/json"}
+    }));
+  };
+  assert.equal((await controleFiche("")).status,403);
+  assert.equal((await controleFiche(randomBytes(32).toString("hex"))).status,403);
+  const personnelVerifie=await controleFiche();
+  assert.equal(personnelVerifie.status,200);
+  assert.deepEqual(await personnelVerifie.json(),{etat:"prive",maintenance:true,decisions:false,exclusion:true});
   await lire("update auth.users set email='autre@example.invalid'");
   assert.equal((await verifier()).status,403);
+  assert.equal((await controleFiche()).status,403);
   await lire("update auth.users set email=$1",[adresse]);
   await lire("update auth.sessions set not_after=now()");
   assert.equal((await verifier()).status,403);
+  assert.equal((await controleFiche()).status,403);
   await lire("update auth.sessions set not_after=null");
   assert.equal((await verifier()).status,200);
   await lire("select mpp_maintenance.piloter('ouvrir')");
   assert.equal((await verifier()).status,403);
+  assert.equal((await controleFiche()).status,403);
   let appels=0,controle;
   const config={ titulaire,facteur,clan,exclure:Number(officier.joueur),transaction:banc.config.transaction,
     authentifier:fournisseurDirection(origine,async p=> p===ticket ? claims : null),

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { creerVerification } from "../../supabase/direction/session.ts";
+import { cibleAutorisee } from "../../supabase/direction/perimetre.ts";
 
 const source="https://"+"q".repeat(20)+".supabase.co";
 const url=source+"/functions/v1/mpp-direction-session";
@@ -49,6 +50,40 @@ test("Passerelle privée · refus avant toute lecture sensible",async()=>{
     assert.equal((await traiter(req)).status,403);
   }
   assert.equal(appels.length,0);
+});
+test("Contrôle privé · exclusion figée côté serveur, refus des requêtes de décision et des champs client",async()=>{
+  const fiche=randomBytes(32).toString("hex");
+  const claims={sub:titulaire,session_id:session,aal:"aal2",aud:"authenticated",iss:source+"/auth/v1",exp:Math.floor(Date.now()/1000)+600};
+  let lectures=0;
+  const lire=async (q,p)=>{
+    lectures++;
+    assert.match(q,/^select/i);
+    assert.doesNotMatch(q,/\b(insert|update|delete|truncate|alter|drop)\b/i);
+    if(q.includes("as titulaire"))return [{titulaire,session,facteur,confirme:Date.now()-50}];
+    assert.ok(q.includes("mpp-exclusion-v1:"));
+    assert.equal(p[5],fiche);
+    return [{ferme:true,personnel:"12"}];
+  };
+  const garder=creerVerification(source,reserve,async p=>p===preuve?claims:null,lire,fiche);
+  const chemin=url+"/controle";
+  for(const req of [demande(chemin+"?cible=1"),demande(chemin,{},'{"exclure":1}'),demande(chemin,{origin:source}),
+    demande(chemin,{cookie:"x=y"}),demande(chemin+"/decider"),demande(url+"/confirmerPremier"),demande(chemin,{authorization:"Bearer a.b.c"})]){
+    assert.equal((await garder(req)).status,403);
+  }
+  assert.equal(lectures,0);
+  for(const adresse of [chemin,source+"/mpp-direction-session/controle"]){
+    const r=await garder(demande(adresse));
+    assert.equal(r.status,200);
+    assert.deepEqual(await r.json(),{etat:"prive",maintenance:true,decisions:false,exclusion:true});
+  }
+  assert.equal(lectures,4);
+});
+test("Périmètre du propriétaire · seule une fiche distincte et vérifiable est admissible",()=>{
+  assert.equal(cibleAutorisee(12,13),true);
+  for(const n of [12,0,-1,NaN,null,undefined,Number.MAX_SAFE_INTEGER+1,"13"]){
+    assert.equal(cibleAutorisee(12,n),false);
+    assert.equal(cibleAutorisee(n,12),false);
+  }
 });
 test("Passerelle privée · refus du mauvais projet, de la maintenance levée et des sessions périmées",async()=>{
   for(const etat of [{claims:{aal:"aal1"}},{claims:{exp:1}},{claims:{aud:"anon"}},{claims:{iss:"https://autre.invalid"}},

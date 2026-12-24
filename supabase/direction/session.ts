@@ -1,6 +1,7 @@
-// Pont de vérification uniquement. Aucun accès aux joueurs et aucune décision.
+// Deux lectures réservées au propriétaire. Aucune fiche retournée et aucune décision.
 // L’empreinte réservée lie le titulaire Auth, son adresse confirmée et son facteur.
 import { fournisseurDirection } from "./identite.ts";
+import { cibleAutorisee } from "./perimetre.ts";
 type Lire = Parameters<ReturnType<typeof fournisseurDirection>>[1];
 type Validation = Parameters<typeof fournisseurDirection>[1];
 
@@ -15,20 +16,37 @@ const refus = (status = 403) =>
   new Response(null, { status, headers: entetes });
 const uuid = (s: string) =>
   /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s);
+// L'identifiant seul ne suffit pas en cas de réattribution. Le pseudo seul
+// ne suffit pas non plus. Le résultat ne quitte jamais le serveur.
+const controlePersonnel = `
+        , (
+          select j.id from public.joueurs j
+          where encode(sha256(convert_to('mpp-exclusion-v1:'||j.id::text||':'||
+            lower(btrim(j.pseudo)),'UTF8')),'hex')=$6
+          and not exists (
+            select from public.joueurs autre where autre.id<>j.id
+              and lower(btrim(autre.pseudo))=lower(btrim(j.pseudo))
+          )
+        ) as personnel`;
 export function creerVerification(
   origine: string,
   reserve: string,
   verifier: Validation,
   lire: Lire,
+  exclusion = "",
 ) {
   const autoriser = fournisseurDirection(origine, verifier);
   return async (req: Request) => {
     try {
       if (!/^[a-f0-9]{64}$/.test(reserve)) return refus(503);
       const u = new URL(req.url);
+      const personnel = u.pathname.endsWith("/controle");
       if (
         req.method !== "POST" ||
-        !/^\/(?:functions\/v1\/)?mpp-direction-session$/.test(u.pathname) ||
+        !/^\/(?:functions\/v1\/)?mpp-direction-session(?:\/controle)?$/.test(
+          u.pathname,
+        ) ||
+        (personnel && !/^[a-f0-9]{64}$/.test(exclusion)) ||
         u.search || u.hash || req.headers.has("origin") ||
         req.headers.has("cookie") ||
         req.headers.has("x-mpp-session") ||
@@ -66,7 +84,8 @@ export function creerVerification(
       ) return refus();
       const [etat] = await lire(
         `select not mpp_wg.disponible() and
-        exists (select from mpp_maintenance.etat where manuelle and operation is null) as ferme
+        exists (select from mpp_maintenance.etat where manuelle and operation is null) as ferme` +
+          (personnel ? controlePersonnel : "") + `
         from auth.users u join auth.sessions s on s.user_id=u.id
         join auth.mfa_factors f on f.user_id=u.id and f.id=s.factor_id
         join auth.mfa_amr_claims m on m.session_id=s.id and m.authentication_method='totp'
@@ -78,13 +97,32 @@ export function creerVerification(
         and m.updated_at>clock_timestamp()-interval '15 minutes'
         and floor(extract(epoch from m.updated_at)*1000)::bigint=$4
         and encode(sha256(convert_to('mpp-direction-v1:'||u.id::text||':'||f.id::text||':'||lower(btrim(u.email)),'UTF8')),'hex')=$5`,
-        [id.titulaire, id.facteur, id.session, id.confirme, reserve],
+        [
+          id.titulaire,
+          id.facteur,
+          id.session,
+          id.confirme,
+          reserve,
+          ...(personnel ? [exclusion] : []),
+        ],
       );
-      if (etat?.ferme !== true) return refus();
+      if (
+        etat?.ferme !== true || Date.now() >= id.fin ||
+        Date.now() - id.confirme >= 900000
+      ) return refus();
+      if (personnel) {
+        const fiche = Number(etat.personnel);
+        // Répéter le contrôle de cible sur la vraie fiche sans lancer d'action.
+        if (
+          !Number.isSafeInteger(fiche) || fiche <= 0 ||
+          cibleAutorisee(fiche, fiche)
+        ) return refus();
+      }
       return Response.json({
         etat: "prive",
         maintenance: true,
         decisions: false,
+        ...(personnel ? { exclusion: true } : {}),
       }, { headers: entetes });
     } catch {
       return refus();

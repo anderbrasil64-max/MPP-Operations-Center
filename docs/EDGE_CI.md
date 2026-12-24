@@ -2,7 +2,7 @@
 
 Le paquet privé [Comptes Wargaming](COMPTES_WARGAMING.md) reste hors du répertoire des huit fonctions historiques et de l’artefact Pages. Son installation fermée exige une vérification JWT à la passerelle. L’ouverture des inscriptions demande une décision distincte.
 
-Le [contrôle privé du propriétaire](PREPARATION_PRODUCTION.md) est également séparé. Seul `mpp-direction-session` vérifie la session Auth et le TOTP en maintenance avec `verify_jwt = true`. La console de décision ne fait pas partie du paquet. Le contrôle temporaire Wargaming doit rester fermé avec sa vérification JWT après les essais.
+Le [contrôle privé du propriétaire](PREPARATION_PRODUCTION.md) est également séparé. Seul `mpp-direction-session` vérifie la session Auth et le TOTP en maintenance avec `verify_jwt = true`. Sa route `/controle` exige aussi une fiche personnelle unique réservée à l’exclusion. Elle vérifie le refus de cette cible sans ouvrir de décision ni retourner de données de joueur. La console de décision ne fait pas partie du paquet. Le contrôle temporaire Wargaming doit rester fermé avec sa vérification JWT après les essais.
 
 ## Inventaire des huit fonctions historiques
 
