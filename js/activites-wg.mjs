@@ -95,6 +95,12 @@ export function creerActivites({
         entete(dateJour(d)), titre(d.nom),
         texte(presences.horaires(d.horaires).join(" · ") || "Horaires à préciser"),
         element("strong", {}, d.statut + (d.dispos ? " · " + d.dispos.split(",").join(" · ") : "")),
+        d.suivi && note("Après validation de ton dossier, reconfirme ta réponse sous 24 h. Il reste " +
+          Math.max(1, Number(d.suivi.minutes)) + " min. Sans réponse, ta présence future sera annulée."),
+        d.suivi && bouton("Reconfirmer ma présence", () => confirmer("Reconfirmer ma présence",
+          d.nom + " · " + dateJour(d), "Reconfirmer", false,
+          () => appeler("reconfirmer", { jour: d.jour, version: d.version, dossier: d.suivi.dossier },
+            () => planning("Présence reconfirmée."), planning)), { icon: "check" }),
         d.ouverture === "Ouverte" ? bouton("Répondre", () => saisir(d), {
           icon: "calendar", ariaLabel: "Répondre pour " + d.nom + " le " + dateJour(d)
         }) : texte("Les réponses sont fermées.")
@@ -185,6 +191,23 @@ export function creerActivites({
     });
   }
 
+  function rappels(message) {
+    return appeler("preferences", {}, r => {
+      const changer = () => confirmer("Messages privés Discord", r.active ?
+        "Les prochains rappels seront désactivés. Le délai de reconfirmation de tes présences restera applicable." :
+        "J’accepte les rappels privés 12 h et 2 h avant mon premier créneau et les demandes de reconfirmation. Je pourrai les désactiver ici.",
+      r.active ? "Désactiver" : "Activer", false, () => appeler("modifierRappels",
+        { active: !r.active, revision: r.revision },
+        () => rappels(r.active ? "Rappels désactivés." : "Rappels activés."), rappels));
+      afficher("Mes rappels", [carte(titre(r.active ? "Rappels activés" : "Rappels désactivés"),
+        texte("Tu peux recevoir un message privé sur Discord 12 h et 2 h avant ton premier créneau de jeu."),
+        texte("Après la reprise de ton dossier, tu as 24 h pour reconfirmer tes présences à venir dans « Mes présences »."),
+        r.lie ? bouton(r.active ? "Désactiver les rappels" : "Activer les rappels", changer) :
+          [note("Fais vérifier ton compte Discord par un supérieur pour recevoir les rappels."),
+            secondaire("Ouvrir Discord", () => discord(), "discord")])], rappels, message);
+    }, rappels);
+  }
+
   function discord(message) {
     return appeler("discord", {}, (r) => {
       const verifier = (d, accord) => confirmer(accord ? "Valider la liaison ?" : "Refuser la liaison ?",
@@ -225,6 +248,7 @@ export function creerActivites({
     p.grade < 11 && p.droits?.presence === true && secondaire("Mes présences", () => planning(), "calendar"),
     p.grade <= 4 && p.droits?.presencesGenerales === true && secondaire("Présences du clan", () => gestion(true), "users"),
     p.grade <= 4 && p.droits?.competitions === true && secondaire("Compétitions", () => gestion(false), "trophy"),
+    p.grade < 11 && p.droits?.presence === true && secondaire("Mes rappels", () => rappels(), "calendar"),
     p.droits?.discord === true && secondaire("Discord", () => discord(), "discord")
   ]);
 }

@@ -13,10 +13,16 @@ begin
   if current_user <> 'postgres' or session_user <> current_user
     or not exists(select from mpp_maintenance.etat where manuelle and operation is null for update)
     or not exists(select from app_private.release_state where release_name='alpha_0_13_0' and phase=6)
-    or mpp_wg.disponible() or cardinality(mpp_maintenance.cibles()) <> 16
+    or mpp_wg.disponible() or cardinality(mpp_maintenance.cibles()) <>
+      (case when to_regclass('mpp_wg.remises') is null then 16 else 19 end)
     or exists(select from app_private.sessions where revoque_a is null
               and expire_a>clock_timestamp() and inactivite_expire_a>clock_timestamp())
     then raise exception 'État de départ incompatible avec la mise en service'; end if;
+  if to_regclass('mpp_wg.remises') is not null then
+    if not (array['mpp_wg.preferences','mpp_wg.suivis','mpp_wg.remises']::regclass[] <@ mpp_maintenance.cibles())
+       or exists(select from mpp_wg.remises where etat in ('reserve','incertain'))
+    then raise exception 'Vérifier les remises privées avant la reprise'; end if;
+  end if;
   perform mpp_maintenance.integrite();
   perform mpp_maintenance.verifier_pause();
   perform mpp_maintenance.verifier_arret_cron();

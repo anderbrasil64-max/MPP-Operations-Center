@@ -1,6 +1,6 @@
 # MPP · Préparation de la mise en service
 
-**Étape 10 · Direction privée.** La version de test Alpha 0.13.0.12 conserve la page publique de maintenance. Ni le site du clan ni les tâches automatiques ne sont publiés ou relancés par ce lot. Le nom du candidat, les numéros de compte et les paramètres du propriétaire restent hors Git.
+**Étape 10 · Direction privée.** La version de test Alpha 0.13.0.13 conserve la page publique de maintenance. Ni le site du clan ni les tâches automatiques ne sont publiés ou relancés par ce lot. Le nom du candidat, les numéros de compte et les paramètres du propriétaire restent hors Git.
 
 ## Accès du propriétaire
 
@@ -38,7 +38,17 @@ Le candidat repéré doit se connecter lui-même à Wargaming EU. Un pseudo, un 
 | Notifications | Qualifier le raccordement des tâches réelles aux préférences, aux rappels à H−12 et H−2 et à la reconfirmation sous 24 h. Tester les doubles appels, les erreurs et la reprise avant le premier envoi autorisé. | Garder les tâches suspendues. Examiner un envoi incertain avant toute nouvelle tentative. |
 | Publication | Obtenir une décision d’ouverture distincte. Préparer l’artefact, l’observation des logs expurgés, les tests des rôles et le retour à la maintenance. | Maintenir ou rétablir la fermeture, isoler les tâches et vérifier les sessions. |
 
-Les 16 versions répertoriées concordaient lors de la revue. La phase 06 a son historique distinct. Aucune migration dans ce lot, aucune réparation de registre ni exécution de la phase 07. Pour une future migration, appliquer [les règles de migration](MIGRATIONS.md) et la simulation liée, sans reconduire une exception passée.
+Les 17 versions répertoriées avant les rappels concordaient par numéro et par nom lors de la revue. Quatre sources historiques ont été neutralisées dans Git. Ne jamais réintroduire les anciens accès. La phase 06 a son historique distinct. Aucune réparation de registre ni exécution de la phase 07. Pour la migration des rappels, appliquer [les règles de migration](MIGRATIONS.md) et la simulation liée, sans reconduire une exception passée.
+
+## Rappels privés et reprise
+
+1. Refaire le contrôle de restauration et de l’historique avant installation. Isoler les 17 migrations enregistrées et le seul ajout `20261224014200_alpha_0_13_0_notifications_privees.sql`. Vérifier la simulation liée, les quatre tâches inactives, la maintenance et la file HTTP vide. Conserver l’archive précédente. Étendre les sauvegardes aux 19 tables et aux données d’horloge avant le premier usage.
+2. La migration ajoute les préférences, la liste des présences à reconfirmer et les remises. Chaque table est privée et gardée pendant la maintenance. Vérifier leurs privilèges, l’intégrité du garde et le gel du temps de réponse pendant une fermeture. Aucun droit applicatif ne dépend d’une ancienne liaison Discord.
+3. Déployer séparément le service des comptes avec `rappels.ts`, puis le paquet de tâche à partir de `supabase/wargaming/tache.ts` comme point d’entrée de `rappel-presences-discord`. Inclure le graphe TypeScript et la configuration Deno. Fournir dans la copie privée le clan, la cible OVH et le paramètre d’activation des rappels. Conserver l’authentification de la tâche par son secret existant. Vérifier les refus hors contexte et le comportement en maintenance. Les messages collectifs historiques restent suspendus.
+4. Utiliser `supabase/maintenance/ouvrir_sans_relancer.sql` seulement après les contrôles de publication. Vérifier la liaison signée, l’accord personnel, le grade réel, les créneaux et la sélection des membres. Aucune tâche active par défaut. Ne reprendre le traitement privé qu’après vérification de la liste des destinataires, sans message d’essai réel.
+5. Le déclencheur suit les présences futures déjà déclarées lors d’une validation. Une réponse modifiée est préservée. La révocation de l’accord coupe les prochains MP. Les deux rappels visent le premier créneau choisi, avec 15 minutes de tolérance. Une réservation ancienne ou une réponse incertaine exige un contrôle humain avant reprise. Si une tâche échoue, la suspendre, refermer les accès, conserver les preuves et vérifier les remises. Ne pas réactiver le traitement collectif pour compenser.
+
+La version 13 ne gère pas le transfert entre deux comptes de jeu. La reconfirmation concerne la validation du dossier personnel. Les essais de double compte restent sur le schéma de simulation.
 
 ## Vérification du périmètre personnel sous maintenance
 

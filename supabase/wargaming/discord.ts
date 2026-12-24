@@ -9,7 +9,9 @@ export const attenteDiscord =
   ` from public.discord_link_requests r join mpp_wg.liens l on l.joueur=r.joueur_id
   join public.joueurs j on j.id=l.joueur
   where l.clan=$1 and l.etat='actif' and j.statut='Actif' and j.roles=mpp_wg.role_site(l.grade)
-  and nullif(btrim(j.discord_id),'') is null
+  and (nullif(btrim(j.discord_id),'') is null or j.discord_id=r.discord_id)
+  and not exists(select from public.discord_link_requests old where old.joueur_id=j.id and old.discord_id=j.discord_id and old.statut='validee'
+    and exists(select from mpp_wg.decisions v where v.joueur=j.id and v.motif='validation' and v.decide<=old.created_at))
   and r.statut='en_attente_validation' and r.expires_at>clock_timestamp() and r.used_at is not null
   and r.discord_id ~ '^[0-9]{17,20}$'
   and exists(select from mpp_wg.decisions dec where dec.joueur=l.joueur and dec.motif='validation' and dec.decide<=r.created_at)
@@ -104,7 +106,7 @@ export async function appliquerDecision(
     const [maj] = await q(
       `update public.joueurs set discord_id=$1,discord_username=$2,
         discord_lie_a=clock_timestamp(),derniere_modification=clock_timestamp()
-        where id=$3 and statut='Actif' and nullif(btrim(discord_id),'') is null returning id`,
+        where id=$3 and statut='Actif' and (nullif(btrim(discord_id),'') is null or discord_id=$1) returning id`,
       [String(d.discord_id), String(d.discord_username ?? ""), joueur],
     );
     exiger(maj, "conflit");
@@ -152,7 +154,10 @@ export async function discord(
     return { etat: "ok" };
   }
   const [perso] = await q(
-    `select nullif(btrim(j.discord_id),'') is not null as lie,
+    `select exists(select from public.discord_link_requests ver
+      where ver.joueur_id=j.id and ver.discord_id=j.discord_id and ver.statut='validee'
+      and ver.validated_at is not null and ver.used_at is not null
+      and exists(select from mpp_wg.decisions v where v.joueur=j.id and v.motif='validation' and v.decide<=ver.created_at)) as lie,
     (select r.statut from public.discord_link_requests r where r.joueur_id=j.id and r.expires_at>clock_timestamp()
       and r.statut in ('code_genere','en_attente_validation') order by r.created_at desc limit 1) as demande
     from public.joueurs j where j.id=$1`,

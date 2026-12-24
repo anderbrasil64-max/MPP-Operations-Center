@@ -2,6 +2,7 @@
 // connexion PostgreSQL du verrou de session jusqu'au dernier contrôle.
 import { createHash } from "node:crypto";
 import type { Lire } from "./comptes.ts";
+import { mesRappels, reconfirmer, suivis } from "./rappels.ts";
 import { cibleDiscord, discord } from "./discord.ts";
 
 import {
@@ -24,6 +25,9 @@ type Config = {
 };
 
 const formats = new Map<string, [number, string]>([
+  ["preferences", [10, ""]],
+  ["modifierRappels", [10, "revision active"]],
+  ["reconfirmer", [10, "jour version dossier"]],
   ["planning", [10, ""]],
   ["presence", [10, "jour version statut horaires"]],
   ["generales", [4, "jour version"]],
@@ -75,6 +79,13 @@ function valider(b: Objet, grade: number) {
   }
   if ("version" in b) {
     exiger(typeof b.version === "string" && /^[a-f0-9]{64}$/.test(b.version));
+  }
+  if ("dossier" in b) exiger(uuid(b.dossier));
+  if (b.action === "modifierRappels") {
+    exiger(
+      typeof b.active === "boolean" &&
+        (b.revision === null || uuid(b.revision)),
+    );
   }
   if ("operation" in b) exiger(uuid(b.operation));
   if ("demande" in b) exiger(uuid(b.demande) && typeof b.accord === "boolean");
@@ -166,6 +177,11 @@ const jourVisible =
 const versionJour = (d: Objet) => version(d.id, d.vc, d.vd, d.vp);
 async function planning(q: Lire, m: Membre, b: Objet): Promise<Objet> {
   if (b.action === "planning") {
+    const [schema] = await q(
+      "select to_regclass('mpp_wg.suivis') is not null as installe",
+      [],
+    );
+    const attente = schema?.installe ? await suivis(q, m) : [];
     const jours = await q(
       jourVisible +
         ` and d.date_competition >= (clock_timestamp() at time zone 'Europe/Paris')::date
@@ -175,6 +191,11 @@ async function planning(q: Lire, m: Membre, b: Objet): Promise<Objet> {
     return {
       etat: "ok",
       jours: jours.map((d) => ({
+        ...(schema?.installe
+          ? {
+            suivi: attente.find((s) => Number(s.jour) === Number(d.id)) ?? null,
+          }
+          : {}),
         jour: Number(d.id),
         nom: d.nom,
         ouverture: d.ouverture,
@@ -192,6 +213,10 @@ async function planning(q: Lire, m: Membre, b: Objet): Promise<Objet> {
     m.grade,
     Number(b.jour),
   ]);
+  if (b.action === "reconfirmer") {
+    exiger(d && d.avenir && versionJour(d) === b.version, "conflit");
+    return await reconfirmer(q, m, b);
+  }
   exiger(
     d && d.avenir && d.ouverture === "Ouverte" && versionJour(d) === b.version,
     "conflit",
@@ -412,6 +437,11 @@ export async function activite(b: Objet, c: Config): Promise<Objet> {
       valider(b, m.grade);
       let resultat: Objet;
       switch (b.action) {
+        case "preferences":
+        case "modifierRappels":
+          resultat = await mesRappels(q, m, b);
+          break;
+        case "reconfirmer":
         case "planning":
         case "presence":
           resultat = await planning(q, m, b);

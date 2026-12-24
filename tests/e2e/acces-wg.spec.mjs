@@ -217,6 +217,7 @@ test("Navigation des onze grades et limites même si les droits affichés sont t
     await expect(titre(page, "Eclaireur_07")).toBeVisible();
     await expect(bouton(page, "Discord")).toHaveCount(1);
     await expect(bouton(page, "Mes présences")).toHaveCount(grade < 11 ? 1 : 0);
+    await expect(bouton(page, "Mes rappels")).toHaveCount(grade < 11 ? 1 : 0);
     await expect(bouton(page, "Présences du clan")).toHaveCount(grade <= 4 ? 1 : 0);
     await expect(bouton(page, "Compétitions")).toHaveCount(grade <= 4 ? 1 : 0);
     await expect(page.getByText(/Demandes à valider/)).toHaveCount(grade <= 3 ? 1 : 0);
@@ -307,7 +308,10 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     await lire("select mpp_maintenance.piloter('fermer')");
     await fichier(db, migration);
     await verifier();
-    await lire("select mpp_maintenance.piloter('ouvrir')");
+    const { fermeture, ouvertureSansTaches } = await import("../preproduction/fermeture-rpc.mjs");
+    await fichier(db, fermeture);
+    await fichier(db, "supabase/postdeploy-migrations/20261224014200_alpha_0_13_0_notifications_privees.sql");
+    await fichier(db, ouvertureSansTaches);
     await lire("insert into public.joueurs(pseudo,roles,statut,code_acces_hash) " +
       "values($1,'SuperAdmin','Actif',app_private.credential_hash($2))", [membre.nom, ancien]);
 
@@ -409,6 +413,25 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     await bouton(page, "Actualiser").click();
     await expect(titre(page, "Discord lié")).toBeVisible();
     await expect(bouton(page, "Obtenir un code")).toHaveCount(0);
+    await bouton(page, "Retour au profil").click();
+    await bouton(page, "Mes rappels").click();
+    await expect(titre(page, "Rappels désactivés")).toBeVisible();
+    await verifierVue(page);
+    for (const choix of ["Activer", "Désactiver"]) {
+      await bouton(page, choix + " les rappels").click();
+      await page.getByRole("dialog").getByRole("button", { name: choix, exact: true }).click();
+      await expect(titre(page, choix === "Activer" ? "Rappels activés" : "Rappels désactivés")).toBeVisible();
+      await verifierVue(page);
+    }
+    await lire(`insert into mpp_wg.suivis(joueur,jour,dossier,presence,modification,fin)
+       select joueur_id,date_competition_id,gen_random_uuid(),id,derniere_modification,mpp_wg.heure_utile()+interval '24 hours'
+       from public.presences where joueur_id=$1`, [profilPrive.id]);
+    await bouton(page, "Retour au profil").click();
+    await bouton(page, "Mes présences").click();
+    await bouton(page, "Reconfirmer ma présence").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Reconfirmer", exact: true }).click();
+    await expect(page.getByText("Présence reconfirmée.")).toBeVisible();
+    expect(await lire("select 1 from mpp_wg.suivis")).toEqual([]);
     banc.verifier();
     membre.panne = true;
     await bouton(page, "Actualiser").click();
