@@ -1,7 +1,7 @@
 /* ==========================================================
    MPP OPERATIONS CENTER
    Couche Supabase
-   Version Alpha 0.13.0.15 - Interface MPP
+   Version Alpha 0.13.0.16 - Interface MPP
    ========================================================== */
 
 /*
@@ -14,7 +14,7 @@ const supabaseClient = supabase.createClient(
   MPP_CONFIG.supabaseUrl,
   MPP_CONFIG.supabasePublishableKey,
   {
-    auth: { persistSession: false, autoRefreshToken: false }
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
   }
 );
 const sbCacheNomsCompetitions = {};

@@ -1,5 +1,6 @@
-import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.15";
-import { creerActivites } from "./activites-wg.mjs?v=0.13.0.15";
+import { administration } from "./administration.mjs?v=0.13.0.16";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.16";
+import { creerActivites } from "./activites-wg.mjs?v=0.13.0.16";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",
@@ -19,6 +20,8 @@ export async function demarrerAcces() {
   const config = window.MPP_CONFIG;
   const ouvert = config.accesWargamingOuvert === true && location.origin === "https://mpp-clan.fr";
   const client = ouvert ? clientWargaming(config.supabaseUrl) : null;
+  const navigation = window.MPPNavigation;
+  let profilActif, liens;
   let vue = 0;
   let minuterie;
   const texte = (s) => element("p", { className: "wg-texte" }, s);
@@ -31,7 +34,7 @@ export async function demarrerAcces() {
 
   function ecran(rubrique, titre, ...enfants) {
     clearTimeout(minuterie);
-    document.getElementById("app").classList.remove("wg-connecte");
+    navigation.afficherEspace(null);
     const entete = element("h2", { tabIndex: -1 }, titre);
     zone.replaceChildren(element("div", { className: "wg-vue" }, [
       element("div", { className: "wg-entete" }, [
@@ -44,18 +47,25 @@ export async function demarrerAcces() {
   }
 
   function accueil(message, erreur = false) {
+    profilActif = liens = undefined;
     const demarrer = async () => {
       const id = attente("Redirection vers Wargaming…");
       try { await client.commencer(); }
       catch { if (vue === id) accueil("Autorise le stockage de cet onglet pour continuer.", true); }
     };
     ecran("World of Tanks · Europe", "Accès au clan",
-      texte("Connecte-toi avec ton compte Wargaming pour vérifier ton appartenance au clan et ton grade."),
+      texte("Retrouve tes compétitions, tes présences et les activités du clan."),
       !ouvert ? note("Maintenance en cours. Les connexions et les inscriptions sont suspendues.") :
         message && note(message, erreur),
-      bouton("Continuer avec Wargaming", demarrer, { icon: "link", disabled: !ouvert }),
-      texte("Première connexion ? Ta demande sera transmise aux responsables du clan. Aucun code MPP n’est nécessaire.")
-    );
+      bouton("Continuer avec Wargaming", demarrer, { icon: "log-in", disabled: !ouvert, className: "entree-wg" }),
+      element("div", { className: "premier-acces" }, [
+        window.MPPIcons.creerIcone("users"),
+        element("div", {}, [element("strong", {}, "Première connexion ?"),
+          texte("Ta demande sera transmise aux responsables du clan après vérification de ton grade.")])
+      ]),
+      element("div", { className: "entree-privee" }, bouton("Administration", () => {
+        administration({ accueil, ecran, config, grades });
+      }, { className: "bouton-discret", icon: "shield-check", disabled: !ouvert || window.top !== window })));
   }
 
   function attente(titre) {
@@ -72,10 +82,19 @@ export async function demarrerAcces() {
     else accueil("Accès effacé de cet onglet. La fermeture sur le serveur reste à confirmer.", true);
   }
 
-  const quitter = () => secondaire("Se déconnecter", deconnexion);
   function membre(rubrique, titre, ...enfants) {
     ecran(rubrique, titre, ...enfants);
-    document.getElementById("app").classList.add("wg-connecte");
+    if (profilActif && liens) {
+      const section = rubrique === "Espace membre" ? titre : rubrique;
+      navigation.afficherEspace({
+        type: "joueur", espace: "Espace joueur", repere: "[-MPP1]", nom: profilActif.pseudo,
+        quitter: deconnexion, section: titre === profilActif.pseudo ? "accueil" : section,
+        groupes: [
+          ["Mon espace", [["accueil", "Accueil du clan", "grille", () => profil()], ...liens.personnel]],
+          ["Gestion du clan", liens.gestionClan]
+        ]
+      });
+    }
     minuterie = setTimeout(() => {
       window.MPPDialog.fermer(true);
       deconnexion();
@@ -83,13 +102,14 @@ export async function demarrerAcces() {
   }
   const activites = creerActivites({
     client, membre, attente, actif: id => vue === id, courant: () => vue, profil,
-    incident, quitter, element, bouton, groupe, secondaire, texte, note
+    incident, element, bouton, groupe, secondaire, texte, note
   });
   function incident(r) {
     if (r.etat === "indisponible" && client.aUneSession()) {
+      profilActif = liens = undefined;
       membre("Espace membre", "Vérification indisponible",
         note("Le serveur ne peut pas confirmer tes droits. Actualise ton profil avant de continuer.", true),
-        groupe(bouton("Réessayer", () => profil(), { icon: "refresh" }), quitter()));
+        groupe(bouton("Réessayer", () => profil(), { icon: "refresh" }), secondaire("Quitter la session", deconnexion)));
       return;
     }
     client.oublier();
@@ -145,6 +165,8 @@ export async function demarrerAcces() {
     if (vue !== id) return;
     if (p.etat !== "actif" || typeof p.pseudo !== "string" ||
         !gradeValide(p.grade) || !gradeValide(p.wot) || p.grade < p.wot) return incident(p);
+    profilActif = p;
+    liens = activites(p);
     let demandes;
     if (p.grade <= 3 && p.droits?.valider === true) {
       const file = await client.file();
@@ -157,15 +179,36 @@ export async function demarrerAcces() {
         dossiers.length ? element("ul", {}, dossiers.map(demande)) : texte("Aucune demande en attente.")
       ]);
     }
-    membre("Espace membre", p.pseudo,
-      message && note(message),
-      element("dl", { className: "wg-grades" }, [
-        element("dt", {}, "Grade MPP"), element("dd", {}, grades[p.grade]),
-        element("dt", {}, "World of Tanks"), element("dd", {}, grades[p.wot])
+    const raccourcis = [...liens.personnel, ...liens.gestionClan];
+    const acces = raccourcis.map(([nom, , ic, lancer]) => secondaire(nom, lancer, ic));
+    const icone = window.MPPIcons.creerIcone;
+    const calendrier = liens.personnel.find(([nom]) => nom === "Mes présences");
+    const banniere = element("section", { className: "affiche-clan" }, [
+      element("span", { className: "surtitre" }, [icone("trophy"), "World of Tanks"]),
+      element("h3", {}, calendrier ? "Mes compétitions" : "Même Pas Peur"),
+      element("p", { className: "accroche" }, calendrier ?
+        "Consulte les prochaines dates et indique tes disponibilités." : "Bienvenue dans l’espace du clan."),
+      calendrier && bouton("Voir le calendrier", calendrier[3], { icon: "calendar" })
+    ]);
+    const ligne = (ic, classe, nom, valeur) => element("div", { className: "cartouche " + classe }, [
+      icone(ic), element("div", {}, [element("span", {}, nom), element("strong", {}, valeur)])
+    ]);
+    const fiche = element("section", { className: "fiche-joueur" }, [
+      element("h3", {}, "Mon profil"), ligne("users", "membre", "Pseudo", p.pseudo),
+      ligne("shield-check", "grade", "Grade MPP", grades[p.grade]),
+      ligne("trophy", "lie", "World of Tanks", grades[p.wot])
+    ]);
+    membre("Accueil du clan", p.pseudo,
+      element("div", { className: "sous-entete" }, [
+        texte(new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })),
+        secondaire("Actualiser", () => profil(), "refresh")
       ]),
+      message && note(message),
       p.wot < p.grade && note("Ton grade MPP reste inchangé tant que la promotion n’est pas validée."),
-      activites(p),
-      demandes, groupe(secondaire("Actualiser", () => profil(), "refresh"), quitter()));
+      element("div", { className: "accueil-grille" }, [banniere, fiche]),
+      acces.length > 0 && element("section", { className: "acces-clan" }, [
+        element("h3", {}, "Accès rapides"), element("nav", { ariaLabel: "Activités du clan", className: "wg-navigation" }, acces)
+      ]), demandes);
   }
 
   window.addEventListener("pagehide", () => {

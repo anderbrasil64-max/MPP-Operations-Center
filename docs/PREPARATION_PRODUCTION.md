@@ -1,8 +1,14 @@
 # MPP · Préparation de la mise en service
 
-## Alpha 0.13.0.15 · Procédure actuelle
+## Alpha 0.13.0.16 · Procédure actuelle
 
-Le site accepte uniquement Wargaming EU pour les joueurs. Le contrôle OVHcloud vérifie le clan et le grade. Le propriétaire ouvre la console Windows avec son compte Auth réservé et son second facteur. Aucune authentification de joueur ne donne les droits techniques.
+Le site accepte uniquement Wargaming EU pour les joueurs. Le contrôle OVHcloud vérifie le clan et le grade. Le propriétaire utilise son compte Auth réservé et son second facteur. Aucune authentification de joueur ne donne les droits techniques.
+
+### Accéder à la direction
+
+1. Utiliser la console Windows habituelle ou ouvrir directement https://mpp-clan.fr/ dans un onglet sans session joueur. Cliquer sur **Administration** en dessous de la connexion Wargaming.
+2. Saisir l’adresse et le mot de passe du compte réservé puis les six chiffres de l’application d’authentification. Aucun lien par courriel ou code joueur ne donne cet accès.
+3. Vérifier la file et le temps restant dans **Sécurité**. Utiliser **Se déconnecter** pour fermer la session. Une nouvelle authentification est requise après rechargement. Si le navigateur signale une fermeture distante incertaine, vérifier la fin de la session sur le serveur.
 
 ### Décider d’une demande
 
@@ -11,7 +17,13 @@ Le site accepte uniquement Wargaming EU pour les joueurs. Le contrôle OVHcloud 
 3. Confirmer le dossier affiché. La confirmation est liée à la session, à la version du dossier, au grade et à une échéance courte. Une nouvelle consultation du clan et un verrou transactionnel précèdent l’écriture. Après une réponse incertaine, actualiser la liste avant toute autre action.
 4. Le joueur se reconnecte avec Wargaming après validation. La règle de subordination et l’interdiction d’auto-validation s’appliquent aux officiers connectés comme joueurs.
 
-### Ordre de basculement
+### Publication de la direction Web
+
+Après les tests, déployer uniquement `mpp-direction-session` avec vérification JWT, puis contrôler le prévol du domaine exact, le refus d’une autre origine et le refus sans session. Publier ensuite l’artefact Pages 0.13.0.16. Vérifier les deux boutons, le retour à l’accueil, les fichiers servis et les journaux sans données personnelles. Ce lot ne requiert ni migration ni modification des tâches.
+
+En cas d’incident, rétablir la version précédente de la fonction réservée à Windows puis l’artefact Pages 0.13.0.15 vérifié. Contrôler que l’accès Web à la direction est fermé et que Wargaming reste disponible. Conserver intégralement les décisions enregistrées, Auth et les protections de la base.
+
+### Historique du basculement Wargaming seul en 0.13.0.15
 
 - Contrôler les 18 versions précédentes, répéter sur une base isolée et comparer la simulation CLI liée à la seule migration `alpha_0_13_0_wargaming_seul`. Vérifier l’archive chiffrée hors dépôt par restauration en mémoire.
 - Fermer les écritures et suspendre les tâches. Vérifier les comptes, l’intégrité, les tâches et la file HTTP. Appliquer la migration en phase 06. Elle remplace la signature de `mpp_wg.ouvrir` et crée la contrainte de nullité des trois anciens champs, sans supprimer de données.

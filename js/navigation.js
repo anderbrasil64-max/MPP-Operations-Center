@@ -155,7 +155,45 @@
   });
   try { choisirCouleur(localStorage.getItem(cleCouleur)); }
   catch (_erreur) { choisirCouleur("orange"); }
+  // Les vues Wargaming et la direction ne partagent aucun état de connexion.
+  function afficherEspace(profil) {
+    fermerMenu(false);
+    nav.replaceChildren();
+    barre.replaceChildren();
+    nav.hidden = barre.hidden = !profil;
+    app.dataset.espace = profil?.type || "visiteur";
+    app.querySelector(".marque h1")?.setAttribute("aria-hidden", String(Boolean(profil)));
+    app.classList.remove("wg-connecte");
+    if (!profil) {
+      menu = null;
+      return;
+    }
+    section = profil.section;
+    nav.inert = barre.inert = false;
+    nav.setAttribute("aria-label", profil.type === "direction" ? "Administration du clan" : "Navigation du clan");
+    for (const [titre, liens] of profil.groupes) if (liens.length) groupe(titre, liens);
+    groupe("Préférences", [["couleurs", "Apparence", "palette", personnaliser]]);
+    const court = global.matchMedia("(max-width: 979px)").matches;
+    menu = UI.bouton("Menu", basculer, {
+      icon: court ? "menu" : "panneau", title: "Menu", className: "nav-toggle", ariaLabel: "Menu"
+    });
+    menu.setAttribute("aria-controls", "navigation-clan");
+    menu.setAttribute("aria-expanded", String(!court && !app.classList.contains("menu-reduit")));
+    const quitter = UI.bouton("Se déconnecter", profil.quitter, {
+      icon: "log-out", title: "Se déconnecter", className: "nav-quit", ariaLabel: "Se déconnecter"
+    });
+    barre.append(UI.element("h1", { className: "visually-hidden" }, "MPP Operations Center · " + profil.espace),
+      menu, UI.element("span", { className: "nav-lieu" }, profil.espace),
+      UI.element("strong", { className: "nav-clan" }, profil.repere),
+      UI.element("span", { className: "identite" }, [
+        global.MPPIcons.creerIcone(profil.type === "direction" ? "shield-check" : "users"),
+        UI.element("span", {}, profil.nom)
+      ]), quitter);
+    global.scrollTo(0, 0);
+  }
+
   global.MPPNavigation = Object.freeze({
+    afficherEspace,
     actualiser,
     configurer: function (fonctions) { actions = fonctions; },
     selectionner: function (nom) { section = nom; }

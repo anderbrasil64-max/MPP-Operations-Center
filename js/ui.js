@@ -46,7 +46,7 @@
       className: opts.className || "",
       disabled: opts.disabled === true,
       title: opts.title || null,
-      ariaLabel: opts.ariaLabel || null,
+      ariaLabel: opts.ariaLabel || (libelle === "Actualiser" ? libelle : null),
       on: action ? { click: action } : null
     });
     const nomIcone = opts.icon || global.MPPIcons?.nomPourAction(libelle);

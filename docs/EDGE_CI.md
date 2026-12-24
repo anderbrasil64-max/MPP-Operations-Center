@@ -4,6 +4,8 @@ Le service [Comptes Wargaming](COMPTES_WARGAMING.md) est distinct des huit fonct
 
 La [direction privée](PREPARATION_PRODUCTION.md) conserve `verify_jwt = true` sur `mpp-direction-session`. La route `/direction` vérifie le titulaire réservé, sa session et son second facteur. Le propriétaire peut examiner et valider sa propre demande de joueur. La console Windows reste hors des fichiers Web. Le diagnostic historique d’exclusion sur `/controle` est désactivé. L’ancien essai Wargaming reste fermé.
 
+Depuis la 0.13.0.16, le navigateur envoie une requête JSON sur `/direction` avec un bearer Auth et `x-mpp-direction: web`. Le prévol et la requête exigent l’origine exacte `https://mpp-clan.fr`. La console Windows conserve son mode sans origine. L’action `tableau` fournit les compteurs, les prochaines dates et les demandes après contrôle du titulaire et du second facteur. Le service vérifie de nouveau la session avant de rendre ces informations. Les décisions utilisent les mêmes contrôles pour les deux clients.
+
 ## Inventaire des huit fonctions historiques
 
 Toutes sont configurees avec `verify_jwt = false`; cela ne constitue jamais une

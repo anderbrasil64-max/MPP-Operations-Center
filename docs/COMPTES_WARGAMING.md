@@ -1,6 +1,6 @@
 # Liaison privée des comptes MPP à Wargaming EU
 
-**Alpha 0.13.0.15 · Règle en vigueur.** L’identité des joueurs repose uniquement sur Wargaming EU. Le compte technique administrateur reste indépendant. Les procédures de reprise par ancien code et d’exclusion de la fiche du propriétaire sont retirées. Voir le [mode opératoire de production](PREPARATION_PRODUCTION.md).
+**Alpha 0.13.0.16 · Règle en vigueur.** L’identité des joueurs repose uniquement sur Wargaming EU. Le bouton Administration ouvre un accès indépendant pour le compte technique, également accessible depuis la console Windows. Le site conserve le jeton administrateur uniquement en mémoire et ne réutilise jamais le jeton joueur pour cet accès. Les procédures de reprise par ancien code et d’exclusion de la fiche du propriétaire sont retirées. Voir le [mode opératoire de production](PREPARATION_PRODUCTION.md).
 
 ## Ce que vérifie le serveur
 

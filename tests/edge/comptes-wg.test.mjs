@@ -343,6 +343,28 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
           assert.equal((await lireFile({cookie:"interdit"})).status,403);
           assert.equal((await lireFile({"content-length":"513"})).status,403);
           assert.equal((await (await lireFile()).json()).etat,"file");
+          const url = origine+"/functions/v1/mpp-direction-session/direction";
+          const prevol = (origin, noms) => route(new Request(url,{method:"OPTIONS",headers:{
+            origin, "access-control-request-method":"POST", "access-control-request-headers":noms
+          }}));
+          const permis = "authorization,apikey,content-type,x-mpp-direction";
+          const pre = await prevol(siteMPP,permis);
+          assert.equal(pre.status,204);
+          assert.equal(pre.headers.get("access-control-allow-origin"),siteMPP);
+          assert.equal((await prevol("https://example.invalid",permis)).status,403);
+          assert.equal((await prevol(siteMPP,permis+",x-mpp-session")).status,403);
+          assert.equal((await lireFile({"x-mpp-direction":"web"})).status,403);
+          const web = {origin:siteMPP,"x-mpp-direction":"web"};
+          assert.equal((await lireFile({...web,cookie:"refus"})).status,403);
+          assert.equal((await lireFile({...web,"x-mpp-session":"refus"})).status,403);
+          const tableau = await route(new Request(url,{method:"POST",body:'{"action":"tableau"}',
+            headers:{...web,"content-type":"application/json",authorization:"Bearer "+id.ticket+".a.b"}}));
+          assert.equal(tableau.headers.get("access-control-allow-origin"),siteMPP);
+          const synthese = await tableau.json();
+          assert.equal(synthese.etat,"file");
+          assert.ok(Array.isArray(synthese.dates));
+          assert.deepEqual(Object.keys(synthese.bilan).sort(),["actifs","lies","ouvertes"]);
+          assert.equal((await requete({action:"tableau",grade:1})).etat,"refus");
           const d = await requete(examiner);
           assert.equal(d.etat,"apercu");
           assert.equal(d.pseudo,commandant.nom);

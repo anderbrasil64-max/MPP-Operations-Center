@@ -133,7 +133,9 @@ export function creerDecisions(c: Config) {
       const { id } = await c.transaction(async (q) => ({
         id: await proprietaire(preuve, q),
       })) as { id: Identite };
-      if (b.action === "file" || b.action === "decider") {
+      const tableau = b.action === "tableau";
+      if (tableau) exiger(Object.keys(b).length === 1, "refus");
+      if (tableau || b.action === "file" || b.action === "decider") {
         const direction = creerDirection({
           titulaire: id.titulaire,
           facteur: id.facteur,
@@ -143,7 +145,10 @@ export function creerDecisions(c: Config) {
           consulter: c.consulter,
           authentifier: (p, q) => proprietaire(p, q, id),
         });
-        const reponse = await direction(preuve, b);
+        const reponse = await direction(
+          preuve,
+          tableau ? { action: "file" } : b,
+        );
         if (reponse.etat !== "file") return reponse;
         return await c.transaction(async (q) => {
           await proprietaire(preuve, q, id);
@@ -153,7 +158,25 @@ export function creerDecisions(c: Config) {
               " order by l.wot,lower(j.pseudo),l.dossier",
             [c.clan],
           );
-          return { ...reponse, dossiers };
+          if (!tableau) return { ...reponse, dossiers };
+          // Aucun identifiant du fournisseur, aucune fiche administrative ou donnée de connexion.
+          const [bilan] = await q(
+            `select count(*)::int as actifs,
+               count(*) filter (where nullif(btrim(j.discord_id),'') is not null)::int as lies,
+               (select count(*)::int from public.competitions where statut='Ouverte') as ouvertes
+             from mpp_wg.liens l join public.joueurs j on j.id=l.joueur
+             where l.clan=$1 and l.etat='actif' and j.statut='Actif'`,
+            [c.clan],
+          );
+          const dates = await q(
+            `select c.nom,d.date_competition::text as jour
+             from public.dates_competition d join public.competitions c on c.id=d.competition_id
+             where c.statut='Ouverte' and d.date_competition >= (clock_timestamp() at time zone 'Europe/Paris')::date
+             order by d.date_competition,c.nom,d.id limit 5`,
+            [],
+          );
+          await proprietaire(preuve, q, id);
+          return { ...reponse, dossiers, bilan, dates };
         });
       }
       const examen = b.action === "examinerMembre";
@@ -289,25 +312,59 @@ export function creerDecisions(c: Config) {
 
 export function passerellePrivee(c: Config) {
   const agir = creerDecisions(c);
-  const headers = {
+  const site = "https://mpp-clan.fr";
+  const base = {
+    "Vary": "Origin",
     "Cache-Control": "no-store, private",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
   };
   return async (req: Request) => {
+    const origin = req.headers.get("origin");
+    const web = origin === site;
+    const headers = new Headers(base);
+    if (web) headers.set("Access-Control-Allow-Origin", site);
     const refuser = () => new Response(null, { status: 403, headers });
     try {
       const u = new URL(req.url);
       const auth = req.headers.get("authorization") ?? "";
-      const n = Number(req.headers.get("content-length"));
+
       if (
-        req.method !== "POST" || u.search || u.hash ||
+        u.search || u.hash ||
         !/^\/(?:functions\/v1\/)?mpp-direction-session\/direction$/.test(
           u.pathname,
         ) ||
-        req.headers.has("origin") || req.headers.has("cookie") ||
-        req.headers.has("x-mpp-session") ||
+        (origin !== null && !web) || req.headers.has("cookie") ||
+        req.headers.has("x-mpp-session")
+      ) return refuser();
+      if (req.method === "OPTIONS") {
+        const permis = [
+          "authorization",
+          "content-type",
+          "apikey",
+          "x-mpp-direction",
+        ];
+        const souhaite =
+          (req.headers.get("access-control-request-headers") ?? "")
+            .toLowerCase().split(",").map((v) => v.trim());
+        if (
+          !web || req.headers.get("access-control-request-method") !== "POST" ||
+          !souhaite.includes("x-mpp-direction") ||
+          !souhaite.includes("authorization") ||
+          souhaite.some((v) => !permis.includes(v))
+        ) return refuser();
+        headers.set("Access-Control-Allow-Methods", "POST");
+        headers.set("Access-Control-Allow-Headers", permis.join(", "));
+        return new Response(null, { status: 204, headers });
+      }
+      const taille = req.headers.get("content-length");
+      const n = taille === null && web ? 512 : Number(taille);
+      if (
+        req.method !== "POST" ||
+        (web
+          ? req.headers.get("x-mpp-direction") !== "web"
+          : req.headers.has("x-mpp-direction")) ||
         !/^application\/json(?:;\s*charset=utf-8)?$/i.test(
           req.headers.get("content-type") ?? "",
         ) ||
@@ -326,9 +383,11 @@ export function passerellePrivee(c: Config) {
       } finally {
         await flux.cancel().catch(() => {});
       }
-      if (index !== n) return refuser();
+      if (index < 2 || (taille !== null && index !== n)) return refuser();
       const b = JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(data),
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          data.subarray(0, index),
+        ),
       );
       if (!b || typeof b !== "object" || Array.isArray(b)) return refuser();
       const r = await agir(auth.slice(7), b);

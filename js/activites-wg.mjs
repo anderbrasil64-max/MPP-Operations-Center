@@ -18,7 +18,7 @@ const messages = {
 };
 
 export function creerActivites({
-  client, membre, attente, actif, courant, profil, incident, quitter, element, bouton, groupe, secondaire, texte, note
+  client, membre, attente, actif, courant, profil, incident, element, bouton, groupe, secondaire, texte, note
 }) {
   const ui = window.MPPUI;
   const presences = window.MPPPresences;
@@ -31,7 +31,7 @@ export function creerActivites({
   function afficher(nom, contenu, actualiser, message) {
     membre("Espace membre", nom,
       groupe(retour(), secondaire("Actualiser", () => actualiser(), "refresh")),
-      message && note(message), contenu, quitter());
+      message && note(message), contenu);
   }
 
   async function appeler(action, valeurs, suite, recharger) {
@@ -41,7 +41,7 @@ export function creerActivites({
     if (r.etat === "ok") return suite(r);
     if (!Object.hasOwn(messages, r.etat)) return incident(r);
     membre("Espace membre", "Action interrompue", note(messages[r.etat], true),
-      groupe(recharger && secondaire("Recharger", () => recharger(), "refresh"), retour()), quitter());
+      groupe(recharger && secondaire("Recharger", () => recharger(), "refresh"), retour()));
   }
   async function confirmer(titre, details, libelle, danger, suite) {
     const id = courant();
@@ -86,7 +86,7 @@ export function creerActivites({
       }, () => planning("Réponse enregistrée pour " + d.nom + "."), planning);
     });
     membre("Mes présences", d.nom, texte(dateJour(d)), d.description && texte(d.description), form,
-      groupe(secondaire("Retour aux présences", () => planning()), quitter()));
+      groupe(secondaire("Retour aux présences", () => planning())));
   }
 
   function planning(message) {
@@ -118,7 +118,7 @@ export function creerActivites({
       membre("Présences du clan", c.nom, texte(dateJour(d)),
         note("Présents · " + total + " sur " + membres.length),
         lignes.length ? element("ul", { className: "wg-feuille" }, lignes) : texte("Aucun joueur éligible."),
-        groupe(secondaire("Retour aux dates", () => gestion(true)), quitter()));
+        groupe(secondaire("Retour aux dates", () => gestion(true))));
     }, () => gestion(true));
   }
 
@@ -163,7 +163,7 @@ export function creerActivites({
       !c && publicVise.groupe, ajouter && [date.groupe, horaires.groupe], erreur
     ], c ? "Enregistrer" : "Créer la compétition", envoyer);
     membre("Compétitions", !c ? "Nouvelle compétition" : dateSeule ? "Ajouter une date" : "Modifier la compétition",
-      contenu, groupe(secondaire("Annuler", () => gestion(false)), quitter()));
+      contenu, groupe(secondaire("Annuler", () => gestion(false))));
   }
 
   function gestion(consulter, message) {
@@ -220,7 +220,7 @@ export function creerActivites({
         membre("Discord", "Lier mon compte", texte("Utilise la commande /lier dans le serveur Discord du clan avec ce code."),
           affichage, texte("Valable jusqu’à " + limite.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris" }) +
             " (Paris). Garde ce code privé. Un supérieur vérifiera ta demande."),
-          groupe(secondaire("Vérifier ma demande", () => discord(), "refresh"), quitter()));
+          groupe(secondaire("Vérifier ma demande", () => discord(), "refresh")));
         const id = courant();
         setTimeout(() => {
           if (actif(id)) {
@@ -244,11 +244,19 @@ export function creerActivites({
     });
   }
 
-  return (p) => element("nav", { ariaLabel: "Activités du clan", className: "wg-navigation" }, [
-    p.grade < 11 && p.droits?.presence === true && secondaire("Mes présences", () => planning(), "calendar"),
-    p.grade <= 4 && p.droits?.presencesGenerales === true && secondaire("Présences du clan", () => gestion(true), "users"),
-    p.grade <= 4 && p.droits?.competitions === true && secondaire("Compétitions", () => gestion(false), "trophy"),
-    p.grade < 11 && p.droits?.presence === true && secondaire("Mes rappels", () => rappels(), "calendar"),
-    p.droits?.discord === true && secondaire("Discord", () => discord(), "discord")
-  ]);
+  return (p) => {
+    const personnel = [], gestionClan = [];
+    if (p.grade < 11 && p.droits?.presence === true) {
+      personnel.push(["Mes présences", "Calendrier personnel", "calendar", () => planning()]);
+      personnel.push(["Mes rappels", "Rappels privés", "calendar-check", () => rappels()]);
+    }
+    if (p.droits?.discord === true) personnel.push(["Discord", "Liaison Discord", "discord", () => discord()]);
+    if (p.grade <= 4 && p.droits?.presencesGenerales === true) {
+      gestionClan.push(["Présences du clan", "Feuilles de présence", "users", () => gestion(true)]);
+    }
+    if (p.grade <= 4 && p.droits?.competitions === true) {
+      gestionClan.push(["Compétitions", "Gestion des compétitions", "trophy", () => gestion(false)]);
+    }
+    return { personnel, gestionClan };
+  };
 }
