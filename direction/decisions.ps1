@@ -12,8 +12,8 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
   <StackPanel Margin="28,25">
    <TextBlock Text="MPP    /    ADMINISTRATION PRIVÉE" Foreground="#1461A6" FontWeight="SemiBold" FontSize="12"/>
-   <TextBlock Text="Premier commandant" FontSize="26" FontWeight="SemiBold" Margin="0,17,0,6"/>
-   <TextBlock Text="Le candidat doit avoir déposé sa demande et confirmé son identité chez Wargaming depuis moins de cinq minutes." TextWrapping="Wrap" Foreground="#405676"/>
+   <TextBlock Text="Validation des membres" FontSize="26" FontWeight="SemiBold" Margin="0,17,0,6"/>
+   <TextBlock Text="Tu peux valider toutes les demandes, y compris ta fiche joueur. Le grade vient de Wargaming. Pour le commandant, la connexion doit dater de moins de cinq minutes." TextWrapping="Wrap" Foreground="#405676"/>
    <Border BorderBrush="#CBD9EA" BorderThickness="1" CornerRadius="7" Background="White" Padding="16" Margin="0,14,0,8">
     <StackPanel>
      <TextBlock Name="candidat" Text="Dossier du clan" FontSize="20" FontWeight="SemiBold"/>
@@ -21,7 +21,8 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
      <ProgressBar Name="temps" Maximum="120000" Height="5" Margin="0,12,0,0" Foreground="#1972BB" Visibility="Collapsed"/>
     </StackPanel>
    </Border>
-   <Button Name="examiner" Content="Examiner la candidature"/>
+   <ComboBox Name="membres" DisplayMemberPath="libelle" Padding="8" Visibility="Collapsed" />
+   <Button Name="examiner" Content="Examiner la demande sélectionnée" IsEnabled="False"/>
    <Button Name="confirmer" Visibility="Collapsed" IsEnabled="False" IsDefault="False" Foreground="White" Background="#115791"/>
    <Button Name="annuler" Visibility="Collapsed" Content="Annuler"/>
    <StackPanel Name="discord" Margin="0,12,0,0">
@@ -42,10 +43,11 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
  $vueDirection=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($markup))
  $vueDirection.MaxHeight=[Math]::Max(395,[Windows.SystemParameters]::WorkArea.Height-45)
  $panneau=@{}
- foreach($nom in 'candidat','statut','temps','examiner','confirmer','annuler','discord','liste','info','choix','lier','refuser','actualiser','quitter'){
+ foreach($nom in 'membres','candidat','statut','temps','examiner','confirmer','annuler','discord','liste','info','choix','lier','refuser','actualiser','quitter'){
   $panneau[$nom]=$vueDirection.FindName($nom)
   if(!$panneau[$nom]){throw 'Console incomplète.'}
  }
+ $grades=@('','Commandant','Commandant en second','Officier du personnel','Officier de combat','Officier du renseignement','Quartier-maître','Recruteur','Officier subalterne','Soldat','Recrue','Réserviste')
  $courant=@{dossier=$null;occupe=$false;valide=$false}
  $minuteur=[Windows.Threading.DispatcherTimer]::new()
  $minuteur.Interval=[timespan]::FromMilliseconds(250)
@@ -55,10 +57,14 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
   foreach($n in 'confirmer','annuler','temps'){$panneau[$n].Visibility='Collapsed'}
   $panneau.candidat.Text='Dossier du clan'
   $panneau.statut.Text=$message
-  if(!$courant.valide){$panneau.examiner.Visibility='Visible'}
+  $panneau.examiner.Visibility='Visible'
+  if($panneau.membres.Items.Count){$panneau.membres.Visibility='Visible'}
   $panneau.discord.Visibility='Visible'
  }
  function Lire-FileDirectionMpp {
+  $panneau.membres.Items.Clear()
+  $panneau.membres.Visibility='Collapsed'
+  $panneau.examiner.IsEnabled=$false
   $panneau.liste.Items.Clear()
   $panneau.choix.Visibility='Collapsed'
   $panneau.liste.Visibility='Collapsed'
@@ -70,7 +76,17 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
    return
   }
   if($r.etat -cne 'file'){throw 'Lecture indisponible.'}
-  $panneau.examiner.IsEnabled=$true
+  foreach($d in @($r.dossiers)){
+   if($d.dossier -cnotmatch '^[a-f0-9-]{36}$' -or $d.pseudo -cnotmatch '^[a-zA-Z0-9_]{3,24}$' -or $d.grade -notin (1..11)){throw 'Demande incorrecte.'}
+   $nature=if($d.promotion){'Promotion'}else{'Inscription'}
+   $null=$panneau.membres.Items.Add([pscustomobject]@{libelle=($d.pseudo+'   ·   '+$grades[[int]$d.grade]+'   ·   '+$nature);dossier=$d.dossier;pseudo=$d.pseudo;grade=$d.grade})
+  }
+  if($panneau.membres.Items.Count){
+   $panneau.membres.Visibility='Visible'
+   $panneau.membres.SelectedIndex=0
+   $panneau.examiner.IsEnabled=$true
+   $panneau.statut.Text='Sélectionne le membre, puis vérifie son grade avant de confirmer.'
+  }else{$panneau.statut.Text='Aucune demande à examiner. Pour une candidature de commandant, une connexion récente est nécessaire.'}
   foreach($d in @($r.demandes)){
    if($d.demande -cnotmatch '^[a-f0-9-]{36}$' -or $d.pseudo -cnotmatch '^[a-zA-Z0-9_]{3,24}$'){throw 'Dossier incorrect.'}
    $nomDiscord=([string]$d.nom) -replace '[\p{C}\r\n]',''
@@ -90,22 +106,25 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
   $reste=[long]$courant.dossier.fin-[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   if($reste -le 0){Reset-DossierMpp 'Délai expiré. Examine de nouveau le dossier.';return}
   $panneau.temps.Value=[Math]::Min(120000L,$reste)
-  $panneau.statut.Text='Réserviste inactif. Grade Wargaming vérifié, commandant du clan. Accord valable encore '+[timespan]::FromSeconds([Math]::Ceiling($reste/1000)).ToString('mm\:ss')+'.'
+  $panneau.statut.Text=('Grade Wargaming vérifié · '+$grades[[int]$courant.dossier.grade]+'. Accord valable encore ')+[timespan]::FromSeconds([Math]::Ceiling($reste/1000)).ToString('mm\:ss')+'.'
  }
  function Traiter-ChoixMpp([string]$choix){
   if($courant.occupe -or [datetime]::UtcNow -ge $Echeance){return}
   $courant.occupe=$true
   try {
-   if($choix -eq 'examiner' -and !$courant.dossier -and !$courant.valide){
-    $r=& $Service @{action='examinerPremier'}
-    if($r.etat -eq 'aucun'){Reset-DossierMpp 'Aucune candidature unique et récente. Le joueur peut renouveler sa connexion.';return}
-    if($r.etat -cne 'apercu' -or $r.pseudo -cnotmatch '^[a-zA-Z0-9_]{3,24}$' -or $r.reference -cnotmatch '^[a-f0-9-]{36}$' -or
+   if($choix -eq 'examiner' -and !$courant.dossier){
+    $ligne=$panneau.membres.SelectedItem
+    if(!$ligne){return}
+    $r=& $Service @{action='examinerMembre';dossier=$ligne.dossier}
+    if($r.etat -eq 'aucun'){Reset-DossierMpp 'Cette demande a changé. Actualise la liste ou demande une nouvelle connexion.';return}
+    if($r.etat -cne 'apercu' -or $r.pseudo -cne $ligne.pseudo -or $r.grade -ne $ligne.grade -or $r.pseudo -cnotmatch '^[a-zA-Z0-9_]{3,24}$' -or $r.reference -cnotmatch '^[a-f0-9-]{36}$' -or
        $r.fin -gt [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+121000){throw 'Dossier indisponible.'}
     $courant.dossier=$r
+    $panneau.membres.Visibility='Collapsed'
     $panneau.candidat.Text=$r.pseudo
     $panneau.examiner.Visibility='Collapsed'
     $panneau.discord.Visibility='Collapsed'
-    $panneau.confirmer.Content='Nommer '+$r.pseudo+' commandant'
+    $panneau.confirmer.Content='Valider '+$r.pseudo+' · '+$grades[[int]$r.grade]
     $panneau.confirmer.IsEnabled=$true
     foreach($n in 'confirmer','annuler','temps'){$panneau[$n].Visibility='Visible'}
     [void]$panneau.annuler.Focus()
@@ -115,12 +134,12 @@ function Ouvrir-DirectionMpp([scriptblock]$Service,[datetime]$Echeance,[switch]$
     if(!$courant.dossier -or !$panneau.confirmer.IsEnabled){return}
     $d=$courant.dossier
     Reset-DossierMpp 'Décision en cours de vérification…'
-    $r=& $Service @{action='confirmerPremier';reference=$d.reference;accord=($choix -eq 'confirmer')}
+    $r=& $Service @{action='confirmerMembre';reference=$d.reference;accord=($choix -eq 'confirmer')}
     if($r.etat -ceq 'valide' -and $choix -eq 'confirmer'){
      $courant.valide=$true
-     $panneau.examiner.Visibility='Collapsed'
+     Lire-FileDirectionMpp
      $panneau.candidat.Text=$d.pseudo
-     $panneau.statut.Text='Nomination enregistrée. Le commandant doit se reconnecter pour accéder au site.'
+     $panneau.statut.Text='Validation enregistrée. Le membre doit se reconnecter pour accéder au site.'
     }elseif($r.etat -ceq 'annule'){Reset-DossierMpp 'Décision annulée. Aucun droit accordé.'}
     elseif($r.etat -ceq 'conflit'){Reset-DossierMpp 'Dossier déjà traité ou modifié. Vérifie la situation avant de poursuivre.'}
     else{throw 'Réponse non confirmée.'}

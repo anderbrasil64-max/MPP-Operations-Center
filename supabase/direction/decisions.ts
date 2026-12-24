@@ -9,7 +9,6 @@ import {
 import type { Lire } from "../wargaming/comptes.ts";
 import type { consulterOvh } from "../wargaming/liaison.ts";
 import { fournisseurDirection } from "./identite.ts";
-import { cibleAutorisee } from "./perimetre.ts";
 import { creerDirection } from "./console.ts";
 
 type Verifier = Parameters<typeof fournisseurDirection>[1];
@@ -17,26 +16,27 @@ type Config = {
   origine: string;
   clan: number;
   reserve: string;
-  exclusion: string;
   verifier: Verifier;
   transaction: Transaction;
   consulter: ReturnType<typeof consulterOvh>;
 };
-type Identite =
-  & NonNullable<Awaited<ReturnType<ReturnType<typeof fournisseurDirection>>>>
-  & { exclure: number };
+type Identite = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof fournisseurDirection>>>
+>;
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
   /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const limite = (id: Identite) => Math.min(id.fin, id.confirme + 900000);
 const digest = (id: Identite, d: Objet) =>
   createHash("sha256").update(JSON.stringify([
-    "mpp-premier-v1",
+    "mpp-direction-validation-v2",
     id.titulaire,
     id.facteur,
     id.session,
     id.confirme,
-    id.exclure,
+    d.grade,
+    d.wot,
+    d.etat,
     d.dossier,
     d.joueur,
     d.compte,
@@ -47,26 +47,34 @@ const digest = (id: Identite, d: Objet) =>
     d.instant,
   ])).digest("hex");
 
-async function candidat(q: Lire, clan: number, id: Identite) {
-  const rows = await q(
-    `select l.joueur,l.compte,l.dossier,l.revision,j.pseudo,j.auth_version,
-   encode(p.empreinte,'hex') as preuve,floor(extract(epoch from p.cree)*1000)::bigint as instant
-   from mpp_wg.liens l join public.joueurs j on j.id=l.joueur
-   join lateral (select * from mpp_wg.preuves where compte=l.compte order by cree desc limit 1) p on true
-   where l.clan=$1 and l.etat='attente' and l.wot=1 and l.grade=11
-     and j.statut='Inactif' and j.roles='Réserviste' and p.clan=l.clan and p.rang=1 and p.utilise
+// Les candidatures découlent d'une preuve OpenID consommée par mpp_wg.ouvrir.
+// Pour le commandant, exiger aussi une preuve récente et une candidature unique.
+const candidats = ` from mpp_wg.liens l join public.joueurs j on j.id=l.joueur
+   left join lateral (select * from mpp_wg.preuves where compte=l.compte order by cree desc limit 1) p on l.wot=1
+   where l.clan=$1 and (
+     (l.etat='attente' and l.grade=11 and j.statut='Inactif' and j.roles='Réserviste')
+     or (l.etat='actif' and l.wot<l.grade and not l.promotion_refusee
+          and j.statut='Actif' and j.roles=mpp_wg.role_site(l.grade)))
+     and (l.wot<>1 or (p.clan=l.clan and p.rang=1 and p.utilise
      and lower(p.pseudo)=lower(btrim(j.pseudo)) and (p.revision=l.revision or (p.revision=0 and l.revision=1))
      and p.cree between clock_timestamp()-interval '5 minutes' and clock_timestamp()
-     and (select count(*) from mpp_wg.liens where clan=$1 and etat='attente' and wot=1)=1
-     and not exists(select from mpp_wg.liens where etat='actif')
-     and not exists(select from mpp_wg.decisions where motif='validation')`,
-    [clan],
+     and not exists(select from mpp_wg.liens autre where autre.clan=l.clan
+       and autre.joueur<>l.joueur and autre.etat in ('actif','attente') and autre.wot=1)))`;
+
+async function candidat(q: Lire, clan: number, choix: string | number) {
+  const rows = await q(
+    `select l.joueur,l.compte,l.dossier,l.revision,j.pseudo,j.auth_version,l.wot,l.grade,l.etat,
+     encode(p.empreinte,'hex') as preuve,floor(extract(epoch from p.cree)*1000)::bigint as instant` +
+      candidats +
+      (typeof choix === "number" ? " and l.joueur=$2" : " and l.dossier=$2"),
+    [clan, choix],
   );
   if (rows.length !== 1) return null;
   const d = rows[0];
   exiger(
-    cibleAutorisee(id.exclure, Number(d.joueur)) &&
-      /^[a-z0-9_]{3,24}$/i.test(String(d.pseudo)),
+    Number.isSafeInteger(Number(d.joueur)) && Number(d.joueur) > 0 &&
+      /^[a-z0-9_]{3,24}$/i.test(String(d.pseudo)) && Number(d.wot) >= 1 &&
+      Number(d.wot) <= 11,
     "refus",
   );
   return d;
@@ -88,30 +96,26 @@ export function creerDecisions(c: Config) {
       "refus",
     );
     const rows = await q(
-      `select j.id as personnel,mpp_wg.disponible() as ouvert from public.joueurs j
-      join auth.users u on u.id=$1
-      where encode(sha256(convert_to('mpp-direction-v1:'||u.id::text||':'||$2::text||':'||lower(btrim(u.email)),'UTF8')),'hex')=$3
-      and encode(sha256(convert_to('mpp-exclusion-v1:'||j.id::text||':'||lower(btrim(j.pseudo)),'UTF8')),'hex')=$4
-      and not exists(select from public.joueurs a where a.id<>j.id and lower(btrim(a.pseudo))=lower(btrim(j.pseudo)))`,
-      [i.titulaire, i.facteur, c.reserve, c.exclusion],
+      `select mpp_wg.disponible() as ouvert from auth.users u
+      where u.id=$1 and encode(sha256(convert_to('mpp-direction-v1:'||u.id::text||':'||$2::text||':'||lower(btrim(u.email)),'UTF8')),'hex')=$3`,
+      [i.titulaire, i.facteur, c.reserve],
     );
-    const exclure = Number(rows[0]?.personnel);
     exiger(
-      rows.length === 1 && Number.isSafeInteger(exclure) && exclure > 0 &&
+      rows.length === 1 &&
         (!attendu ||
-          (attendu.exclure === exclure && attendu.confirme === i.confirme &&
+          (attendu.confirme === i.confirme &&
             attendu.session === i.session &&
             attendu.facteur === i.facteur &&
             attendu.titulaire === i.titulaire)),
       "refus",
     );
     exiger(rows[0].ouvert === true, "maintenance");
-    return { ...i, exclure };
+    return i;
   }
   async function grade(d: Objet) {
     const r = await c.consulter(Number(d.compte), "validation");
     exiger(
-      r && !("absent" in r) && r.clan === c.clan && r.rang === 1 &&
+      r && !("absent" in r) && r.clan === c.clan && r.rang === Number(d.wot) &&
         Number.isSafeInteger(r.date) &&
         Date.now() >= r.date && Date.now() - r.date < 30000,
       "indisponible",
@@ -122,7 +126,6 @@ export function creerDecisions(c: Config) {
     try {
       exiger(
         /^[a-f0-9]{64}$/.test(c.reserve) &&
-          /^[a-f0-9]{64}$/.test(c.exclusion) &&
           Number.isSafeInteger(c.clan) && c.clan > 0 && preuve.length >= 32 &&
           preuve.length <= 8192,
         "refus",
@@ -134,19 +137,30 @@ export function creerDecisions(c: Config) {
         const direction = creerDirection({
           titulaire: id.titulaire,
           facteur: id.facteur,
-          exclure: id.exclure,
+          exclure: null,
           clan: c.clan,
           transaction: c.transaction,
           consulter: c.consulter,
           authentifier: (p, q) => proprietaire(p, q, id),
         });
-        return await direction(preuve, b);
+        const reponse = await direction(preuve, b);
+        if (reponse.etat !== "file") return reponse;
+        return await c.transaction(async (q) => {
+          await proprietaire(preuve, q, id);
+          const dossiers = await q(
+            "select l.dossier,j.pseudo,l.wot as grade,l.etat='actif' as promotion" +
+              candidats +
+              " order by l.wot,lower(j.pseudo),l.dossier",
+            [c.clan],
+          );
+          return { ...reponse, dossiers };
+        });
       }
-      const examen = b.action === "examinerPremier";
+      const examen = b.action === "examinerMembre";
       exiger(
         examen
-          ? Object.keys(b).length === 1
-          : b.action === "confirmerPremier" &&
+          ? Object.keys(b).sort().join() === "action,dossier" && uuid(b.dossier)
+          : b.action === "confirmerMembre" &&
             Object.keys(b).sort().join() === "accord,action,reference" &&
             uuid(b.reference) && typeof b.accord === "boolean",
         "refus",
@@ -154,7 +168,7 @@ export function creerDecisions(c: Config) {
       // Consommer la référence avant tout appel distant, y compris pour un refus ou une panne.
       const vue = await c.transaction(async (q) => {
         await proprietaire(preuve, q, id);
-        if (examen) return { d: await candidat(q, c.clan, id) };
+        if (examen) return { d: await candidat(q, c.clan, String(b.dossier)) };
         const [r] = await q(
           `update app_private.admin_operations
       set termine_a=clock_timestamp(),resultat=jsonb_build_object('etat', $3::text)
@@ -166,7 +180,7 @@ export function creerDecisions(c: Config) {
         );
         exiger(r, "refus");
         if (!b.accord) return { annule: true };
-        return { d: await candidat(q, c.clan, id), r };
+        return { d: await candidat(q, c.clan, Number(r.joueur_id)), r };
       }) as { d?: Objet; r?: Objet; annule?: boolean };
       if (vue.annule) return { etat: "annule" };
       const d = vue.d;
@@ -196,7 +210,7 @@ export function creerDecisions(c: Config) {
             [joueur],
           );
         }
-        const relu = await candidat(q, c.clan, id);
+        const relu = await candidat(q, c.clan, joueur);
         exiger(
           relu && digest(id, relu) === empreinte && Date.now() - date < 30000 &&
             date <= Date.now(),
@@ -204,7 +218,7 @@ export function creerDecisions(c: Config) {
         );
         const fin = Math.min(
           limite(id),
-          Number(d.instant) + 300000,
+          Number(d.wot) === 1 ? Number(d.instant) + 300000 : limite(id),
           examen ? Date.now() + 120000 : Number(vue.r?.fin),
         );
         exiger(Number.isSafeInteger(fin) && Date.now() < fin, "refus");
@@ -216,27 +230,48 @@ export function creerDecisions(c: Config) {
             [reference, joueur, id.session, empreinte, fin],
           );
           await proprietaire(preuve, q, id);
-          return { etat: "apercu", pseudo: d.pseudo, reference, fin };
+          return {
+            etat: "apercu",
+            pseudo: d.pseudo,
+            grade: Number(d.wot),
+            promotion: d.etat === "actif",
+            reference,
+            fin,
+          };
         }
+        const rang = Number(d.wot), promotion = d.etat === "actif";
         const [controle] = await q(
-          "select mpp_wg.observer($1,$2,1,$3,$4) as etat",
-          [Number(d.compte), c.clan, Number(d.revision), date],
+          "select mpp_wg.observer($1,$2,$3,$4,$5) as etat",
+          [Number(d.compte), c.clan, rang, Number(d.revision), date],
         );
-        exiger(controle?.etat === "attente", "conflit");
+        exiger(controle?.etat === d.etat, "conflit");
         await q("select mpp_wg.invalider($1,'decision_officier')", [joueur]);
         const fiche = await q(
-          "update public.joueurs set statut='Actif',roles=mpp_wg.role_site(1) where id=$1 and statut='Inactif' and roles='Réserviste' returning id",
-          [joueur],
+          "update public.joueurs set statut='Actif',roles=mpp_wg.role_site($2::smallint) where id=$1 and auth_version>=$3 returning id",
+          [joueur, rang, Number(d.auth_version)],
         );
         const lien = await q(
-          `update mpp_wg.liens set etat='actif',grade=1,dossier=gen_random_uuid(),revision=revision+1
-     where joueur=$1 and dossier=$2 and revision=$3 and etat='attente' and wot=1 and grade=11 and mpp_wg.disponible() returning joueur`,
-          [joueur, String(d.dossier), Number(d.revision)],
+          `update mpp_wg.liens set etat='actif',grade=wot,dossier=gen_random_uuid(),revision=revision+1,promotion_refusee=false
+     where joueur=$1 and dossier=$2 and revision=$3 and etat=$4 and wot=$5 and grade=$6 and mpp_wg.disponible() returning joueur`,
+          [
+            joueur,
+            String(d.dossier),
+            Number(d.revision),
+            String(d.etat),
+            rang,
+            Number(d.grade),
+          ],
         );
         exiger(fiche.length === 1 && lien.length === 1, "conflit");
         await q(
-          "insert into mpp_wg.decisions(dossier,joueur,officier,motif,avant,apres) values($1,$2,null,'validation',11,1)",
-          [String(d.dossier), joueur],
+          "insert into mpp_wg.decisions(dossier,joueur,officier,motif,avant,apres) values($1,$2,null,$3,$4,$5)",
+          [
+            String(d.dossier),
+            joueur,
+            promotion ? "promotion" : "validation",
+            Number(d.grade),
+            rang,
+          ],
         );
         await q(
           "update app_private.admin_operations set resultat=jsonb_build_object('etat','valide'::text) where operation_id=$1 and session_id=$2",

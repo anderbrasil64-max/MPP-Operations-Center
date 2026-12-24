@@ -184,6 +184,8 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         );
         await assert.rejects(preparer(), /Désignation impossible/);
         await assert.rejects(preparer({ db: {} }), /Désignation impossible/);
+        await fichier(db, "supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
+        await fichier(db, "supabase/postdeploy-migrations/20261224142759_alpha_0_13_0_wargaming_seul.sql");
         await lire("select mpp_maintenance.piloter('ouvrir')");
       },
     );
@@ -317,20 +319,20 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
       },
     );
     await scenario(
-      "Direction Windows · authentification, exclusion, accord à usage unique et annulation entre processus",
+      "Direction Windows · authentification, sélection nominative, accord à usage unique et annulation entre processus",
       async () => {
         const id = await identiteJetable(lire);
-        const etiquette = async j => h(["mpp-exclusion-v1", (await profil(j)).id, j.nom.toLowerCase()].join(":"));
         const config = {
           origine, clan, consulter, transaction: banc.config.transaction,
           reserve:h(["mpp-direction-v1",id.titulaire,id.facteur,id.adresse].join(":")),
-          exclusion:await etiquette(adjoint), verifier:async p=>p===id.ticket?id.claims:null
+          verifier:async p=>p===id.ticket?id.claims:null
         };
         const requete = (b, options={})=>creerDecisions({...config,...options})(id.ticket,b);
-        const examiner = {action:"examinerPremier"};
+        const dossiers=(await requete({action:"file"})).dossiers;
+        const examiner = {action:"examinerMembre",dossier:dossiers.find(d=>d.pseudo===commandant.nom).dossier};
         try {
           assert.equal((await requete(examiner,{reserve:alea()})).etat,"refus");
-          assert.equal((await requete(examiner,{exclusion:await etiquette(commandant)})).etat,"refus");
+          assert.equal((await requete({action:"examinerMembre",joueur:1})).etat,"refus");
           assert.equal((await requete({...examiner,grade:1})).etat,"refus");
           const route = passerellePrivee({...config,verifier:async()=>id.claims});
           const lireFile = async (entetes={}) => route(new Request(origine+"/functions/v1/mpp-direction-session/direction",{
@@ -344,7 +346,7 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
           const d = await requete(examiner);
           assert.equal(d.etat,"apercu");
           assert.equal(d.pseudo,commandant.nom);
-          const action={action:"confirmerPremier",reference:d.reference,accord:false};
+          const action={action:"confirmerMembre",reference:d.reference,accord:false};
           assert.equal((await requete(action)).etat,"annule");
           assert.equal((await requete({...action,accord:true})).etat,"refus");
           const suivant=await requete(examiner);
@@ -449,28 +451,21 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
       },
     );
     await scenario(
-      "Reprise d’une ancienne fiche privilégiée, aucune reprise de droits ni session historique",
+      "Wargaming seul, codes interdits et aucun héritage par pseudo",
       async () => {
-        const initial = await une(
+        await assert.rejects(db.query(
           "insert into public.joueurs(pseudo,roles,statut,code_acces_hash) " +
-            "values($1,'SuperAdmin','Actif',app_private.credential_hash($2)) returning id",
-          [veteran.nom, ancien],
-        );
+            "values($1,'SuperAdmin','Actif',app_private.credential_hash($2))",
+          [veteran.nom, ancien]), {code:"23514"});
         const p = await preuve(veteran);
-        assert.equal(
-          (await post("ouvrir", { ...p, verificateur: alea() })).status,
-          403,
-        );
-        assert.equal((await post("ouvrir", p)).etat, "preuve_requise");
-        assert.equal(
-          (await post("ouvrir", { ...p, ancienCode: ancien })).status,
-          403,
-        );
-        assert.equal((await connexion(veteran, alea())).status, 403);
-        assert.equal((await profil(veteran)).roles, "SuperAdmin");
-        assert.equal((await connexion(veteran, ancien)).etat, "attente");
+        assert.equal((await post("ouvrir", { ...p, verificateur: alea() })).status,403);
+        assert.equal((await post("ouvrir", { ...p, ancienCode: ancien })).status,403);
+        assert.equal((await connexion(veteran, alea())).status,403);
+        assert.ok(!await profil(veteran));
+        assert.equal((await post("ouvrir", p)).etat,"attente");
+        assert.equal((await post("ouvrir", p)).status,403);
+        const initial = await profil(veteran);
         const j = await profil(veteran);
-        assert.equal(j.id, initial.id);
         assert.equal(j.roles, "Réserviste");
         assert.equal(j.statut, "Inactif");
         assert.equal((await connexion(veteran)).etat, "attente");
@@ -694,4 +689,57 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
   } finally {
     await db.close();
   }
+});
+
+// Le compte Auth est distinct. Aucune ancienne fiche joueur ne sert de justificatif.
+test("Direction privée · validation d'un soldat avant le commandant, sans fiche propriétaire obligatoire",async()=>{
+  const db=await baseJetableVide(true);
+  try{
+    const lire=async(q,p=[]) => (await db.query(q,p)).rows;
+    const verifier=await reconstruirePhaseSix(db);
+    await fichier(db,"supabase/tests/maintenance/00_simuler_planificateur.sql");
+    await fichier(db,"supabase/maintenance/20261218170304_mpp_maintenance_write_guard.sql");
+    await lire("select mpp_maintenance.piloter('fermer')");
+    await fichier(db,migration);
+    await verifier();
+    await fichier(db,fermeture);
+    await fichier(db,"supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
+    await fichier(db,"supabase/postdeploy-migrations/20261224142759_alpha_0_13_0_wargaming_seul.sql");
+    await fichier(db,ouvertureSansTaches);
+    const banc=activitesJetables(db);
+    const id=await identiteJetable(lire);
+    const f=fournisseursFictifs(),membre=f.joueur(31,9);
+    const configuration={
+      origine,clan:f.clan,consulter:f.consulter,transaction:banc.config.transaction,
+      reserve:h(["mpp-direction-v1",id.titulaire,id.facteur,id.adresse].join(":")),
+      verifier:async p=>p===id.ticket?id.claims:null
+    };
+    const agir=b=>creerDecisions(configuration)(id.ticket,b);
+    assert.deepEqual((await agir({action:"file"})).dossiers,[]);
+    const api=creerComptes({origine,clan:f.clan,lire,consulter:f.consulter,envoyer:f.envoyer,...banc.config});
+    const verificateur=alea();
+    const depart=await api(new Request(racine+"depart?onglet="+h(verificateur)));
+    const retour=await retourSigne(api,membre,depart);
+    const ticket=new URL(retour.headers.get("location")).hash.slice(8);
+    const r=await api(new Request(racine+"ouvrir",{method:"POST",
+      headers:{origin:siteMPP,"content-type":"application/json"},body:JSON.stringify({ticket,verificateur})}));
+    assert.equal((await r.json()).etat,"attente");
+    const [profil]=(await agir({action:"file"})).dossiers;
+    assert.equal(profil.pseudo,membre.nom);
+    const examiner={action:"examinerMembre",dossier:profil.dossier};
+    const confirmer=d=>agir({action:"confirmerMembre",reference:d.reference,accord:true});
+    const a=await agir(examiner);
+    assert.equal(a.grade,9);
+    membre.rang=3;
+    assert.equal((await confirmer(a)).etat,"indisponible");
+    membre.rang=9;
+    assert.equal((await confirmer(a)).etat,"refus");
+    const b=await agir(examiner);
+    assert.equal((await confirmer(b)).etat,"valide");
+    assert.equal((await confirmer(b)).etat,"refus");
+    assert.equal((await lire("select grade from mpp_wg.liens where etat='actif'"))[0].grade,9);
+    assert.equal((await lire("select count(*)::int as n from mpp_wg.decisions where motif='validation' and officier is null"))[0].n,1);
+    assert.deepEqual((await agir({action:"file"})).dossiers,[]);
+    await id.fermer();
+  }finally{await db.close();}
 });

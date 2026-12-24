@@ -7,8 +7,6 @@ import { passerellePrivee } from "./decisions.ts";
 import { cleLiaison } from "../wargaming/coffre.ts";
 import { consulterOvh, transportOvh } from "../wargaming/liaison.ts";
 const reserve = "";
-// Uniquement dans la copie privée installée, jamais dans le client Windows.
-const exclusion = "";
 const env = (k: string) => Deno.env.get(k) ?? "";
 const ferme = () =>
   new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
@@ -66,17 +64,15 @@ function preparer() {
     reserve,
     verifier,
     async (texte, params) => await sql.unsafe(texte, params),
-    exclusion,
   );
   const clan = Number(env("MPP_CLAN_EU"));
   const serveur = env("MPP_SERVEUR_OVH"), site = env("MPP_SITE_OVH");
-  if (!clan || !serveur || !site || !exclusion) return controle;
+  if (!clan || !serveur || !site) return controle;
   const canal = transportOvh(serveur, site);
   const direction = passerellePrivee({
     origine: url,
     clan,
     reserve,
-    exclusion,
     verifier,
     transaction: async (action) =>
       await sql.begin(async (tx) =>

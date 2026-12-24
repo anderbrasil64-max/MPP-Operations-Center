@@ -1,8 +1,8 @@
 # Edge Functions et CI
 
-Le paquet privé [Comptes Wargaming](COMPTES_WARGAMING.md) reste hors du répertoire des huit fonctions historiques et de l’artefact Pages. Son installation fermée exige une vérification JWT à la passerelle. L’ouverture des inscriptions demande une décision distincte.
+Le service [Comptes Wargaming](COMPTES_WARGAMING.md) est distinct des huit fonctions historiques et de l’artefact Pages. La passerelle de `mpp-comptes-wg` autorise le retour OpenID sans JWT Supabase. Le service vérifie le fournisseur EU, l’onglet, le ticket, le clan et la session selon l’opération. Seule la nouvelle signature sans code de `mpp_wg.ouvrir` est compatible.
 
-Le [contrôle privé du propriétaire](PREPARATION_PRODUCTION.md) est également séparé. Seul `mpp-direction-session` vérifie la session Auth et le TOTP en maintenance avec `verify_jwt = true`. Sa route `/controle` exige aussi une fiche personnelle unique réservée à l’exclusion. Elle vérifie le refus de cette cible sans ouvrir de décision ni retourner de données de joueur. La console de décision ne fait pas partie du paquet. Le contrôle temporaire Wargaming doit rester fermé avec sa vérification JWT après les essais.
+La [direction privée](PREPARATION_PRODUCTION.md) conserve `verify_jwt = true` sur `mpp-direction-session`. La route `/direction` vérifie le titulaire réservé, sa session et son second facteur. Le propriétaire peut examiner et valider sa propre demande de joueur. La console Windows reste hors des fichiers Web. Le diagnostic historique d’exclusion sur `/controle` est désactivé. L’ancien essai Wargaming reste fermé.
 
 ## Inventaire des huit fonctions historiques
 

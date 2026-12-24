@@ -1,5 +1,5 @@
-import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.14";
-import { creerActivites } from "./activites-wg.mjs?v=0.13.0.14";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.13.0.15";
+import { creerActivites } from "./activites-wg.mjs?v=0.13.0.15";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",
@@ -44,23 +44,17 @@ export async function demarrerAcces() {
   }
 
   function accueil(message, erreur = false) {
-    const demarrer = async (reprise) => {
+    const demarrer = async () => {
       const id = attente("Redirection vers Wargaming…");
-      try { await client.commencer(reprise); }
+      try { await client.commencer(); }
       catch { if (vue === id) accueil("Autorise le stockage de cet onglet pour continuer.", true); }
     };
     ecran("World of Tanks · Europe", "Accès au clan",
       texte("Connecte-toi avec ton compte Wargaming pour vérifier ton appartenance au clan et ton grade."),
       !ouvert ? note("Maintenance en cours. Les connexions et les inscriptions sont suspendues.") :
         message && note(message, erreur),
-      bouton("Continuer avec Wargaming", () => demarrer(false), { icon: "link", disabled: !ouvert }),
-      element("div", { className: "wg-reprise" }, [
-        element("h3", {}, "Déjà inscrit sur MPP ?"),
-        texte("Prépare ton ancien code MPP. Tu le saisiras ici après la vérification Wargaming."),
-        bouton("Reprendre mon compte MPP", () => demarrer(true), {
-          className: "secondary-button", icon: "key", disabled: !ouvert
-        })
-      ])
+      bouton("Continuer avec Wargaming", demarrer, { icon: "link", disabled: !ouvert }),
+      texte("Première connexion ? Ta demande sera transmise aux responsables du clan. Aucun code MPP n’est nécessaire.")
     );
   }
 
@@ -104,49 +98,19 @@ export async function demarrerAcces() {
       : "Accès refusé ou session expirée. Recommence la connexion dans cet onglet.", true);
   }
 
-  async function ouvrir(retour, ancienCode) {
+  async function ouvrir(retour) {
     const id = attente("Vérification de ton compte…");
-    const r = await retour.echanger(ancienCode);
+    const r = await retour.echanger();
     if (vue !== id) return;
     if (r.etat === "actif") return profil();
     if (r.etat === "attente") {
       ecran("Inscription", "En attente de validation",
-        texte("Ta fiche est liée à Wargaming. Le grade initial est Réserviste. Un supérieur doit valider ton accès."),
+        texte("Ta fiche est liée à Wargaming. Le grade initial est Réserviste. L’administrateur ou un officier habilité doit valider ton accès."),
         note("Tu pourras te reconnecter après la validation."),
         secondaire("Retour à l’accueil", () => accueil()));
       return;
     }
-    if (r.etat === "preuve_requise") {
-      accueil("Pour reprendre ta fiche, sélectionne « Reprendre mon compte MPP » et recommence la vérification.", true);
-      return;
-    }
     incident(r);
-  }
-
-  function reprise(retour) {
-    const { groupe: champ, controle } = ui.champ({
-      id: "preuve-mpp", label: "Ancien code MPP", required: true,
-      type: "password", autocomplete: "off", maxLength: 256
-    });
-    function annuler(expire) {
-      controle.value = "";
-      client.oublier();
-      accueil(expire ? "Le délai de reprise est écoulé. Recommence la connexion." : "", expire);
-    }
-    const formulaire = element("form", { className: "wg-formulaire", on: {
-      submit(e) {
-        e.preventDefault();
-        if (!controle.isConnected) return;
-        const valeur = controle.value;
-        controle.value = "";
-        ouvrir(retour, valeur);
-      }
-    } }, [champ, groupe(bouton("Vérifier mon code", null, { type: "submit", icon: "check" }),
-      secondaire("Annuler", () => annuler(false)))]);
-    ecran("Reprise de compte", "Confirme ton ancienne fiche",
-      texte("Saisis ton ancien code MPP dans les 90 secondes. Garde ton mot de passe Wargaming pour le site Wargaming."),
-      formulaire);
-    minuterie = setTimeout(() => annuler(true), 90000);
   }
 
   async function decider(dossier, accord) {
@@ -218,7 +182,7 @@ export async function demarrerAcces() {
   }
   const retour = client.preparerRetour();
   if (retour.etat === "refus") return incident(retour);
-  if (retour.etat === "pret") return retour.reprise ? reprise(retour) : ouvrir(retour);
+  if (retour.etat === "pret") return ouvrir(retour);
   if (client.aUneSession()) return profil();
   accueil();
 }

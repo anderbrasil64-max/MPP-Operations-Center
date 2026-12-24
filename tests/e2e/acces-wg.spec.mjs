@@ -78,7 +78,7 @@ async function simuler(page, ouvert = true, serviceLocal = null) {
     if (action === "ouvrir") {
       if (!ticket || b.ticket !== ticket ||
         createHash("sha256").update(b.verificateur).digest("hex") !== empreinte ||
-        b.ancienCode !== suivi.preuve) suivi.erreurs.push("preuve");
+        Object.keys(b).sort().join() !== "ticket,verificateur") suivi.erreurs.push("preuve");
       ticket = null;
       return suivi.etat === "actif" ? repondre({ etat: "actif", session }) : repondre({ etat: suivi.etat }, 202);
     }
@@ -107,11 +107,11 @@ async function simuler(page, ouvert = true, serviceLocal = null) {
   return suivi;
 }
 
-test("La version à livrer laisse le choix au joueur sans démarrer de connexion automatique", async ({ page }) => {
+test("La version à livrer ne propose que Wargaming sans démarrer de connexion automatique", async ({ page }) => {
   const suivi = await simuler(page);
   await page.goto(site);
   await expect(connecter(page)).toBeEnabled();
-  await expect(reprendre(page)).toBeEnabled();
+  await expect(reprendre(page)).toHaveCount(0);
   await expect(page.getByText(/Maintenance en cours/)).toHaveCount(0);
   await verifierVue(page);
   expect(suivi.appels).toEqual([]);
@@ -122,7 +122,7 @@ test("Le repli en maintenance bloque la connexion et les appels de compte", asyn
   const suivi = await simuler(page, false);
   await page.goto(site + "?ouvrir=1#mpp-wg=refus");
   await expect(connecter(page)).toBeDisabled();
-  await expect(reprendre(page)).toBeDisabled();
+  await expect(reprendre(page)).toHaveCount(0);
   await expect(page.getByText(/Maintenance en cours/)).toBeVisible();
   expect(page.url() === site).toBe(true);
   await verifierVue(page);
@@ -130,41 +130,28 @@ test("Le repli en maintenance bloque la connexion et les appels de compte", asyn
   expect(suivi.erreurs).toEqual([]);
 });
 
-test("Reprise d’une fiche, retour nettoyé, code éphémère et attente sans session", async ({ page }) => {
+test("Première connexion par Wargaming seul, retour nettoyé sans mot de passe", async ({ page }) => {
   const suivi = await simuler(page);
-  suivi.etat = "preuve_requise";
-  await page.goto(site);
-  await expect(connecter(page)).toBeEnabled();
-  await verifierVue(page);
-  await connecter(page).click();
-  await expect(page.getByRole("alert")).toContainText("Pour reprendre ta fiche");
   suivi.etat = "attente";
-  suivi.preuve = alea();
-  await reprendre(page).click();
-  const champ = page.getByLabel("Ancien code MPP", { exact: true });
-  await expect(champ).toHaveAttribute("type", "password");
-  expect(page.url() === site).toBe(true);
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
-  await champ.fill(suivi.preuve);
-  await champ.press("Enter");
+  await page.goto(site);
+  await connecter(page).click();
   await expect(titre(page, "En attente de validation")).toBeVisible();
+  expect(page.url() === site).toBe(true);
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
-  expect(suivi.appels).toEqual(["depart", "ouvrir", "depart", "ouvrir"]);
+  expect(suivi.appels).toEqual(["depart", "ouvrir"]);
   expect(suivi.erreurs).toEqual([]);
 });
 
-test("Reprise abandonnée ou expirée et retour sur un autre onglet", async ({ page }) => {
+test("Retour hors onglet et ancien marqueur de reprise ignoré", async ({ page }) => {
   const suivi = await simuler(page);
-  await page.clock.install();
-  await page.goto(site + "#mpp-wg=" + alea());
+  await page.goto(site);
+  await page.evaluate(() => sessionStorage.setItem("mpp.wg.reprise", "oui"));
+  await page.goto(site + "?retour=1#mpp-wg=" + alea());
   await expect(page.getByRole("alert")).toContainText("Accès refusé");
-  await reprendre(page).click();
-  await bouton(page, "Annuler").click();
-  await reprendre(page).click();
-  await expect(page.getByLabel("Ancien code MPP", { exact: true })).toBeVisible();
-  await page.clock.fastForward(91000);
-  await expect(page.getByRole("alert")).toContainText("délai de reprise");
-  expect(suivi.appels).toEqual(["depart", "depart"]);
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  expect(suivi.appels).toEqual([]);
   expect(suivi.erreurs).toEqual([]);
 });
 
@@ -300,7 +287,7 @@ async function confirmerDepuisDirection(page, parametres, chef) {
   }
 }
 
-test("Du navigateur au schéma MPP, reprise, premier commandant, décision et départ", async ({ page }) => {
+test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision et départ", async ({ page }) => {
   test.setTimeout(120000);
   const { baseJetableVide, fichier, reconstruirePhaseSix } = await import("../preproduction/base.mjs");
   const { preparerPremierCommandant } = await import("../preproduction/premier-commandant.mjs");
@@ -310,7 +297,6 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
   const chef = joueur(1, 1), membre = joueur(2, 4);
   const db = await baseJetableVide(true);
   const lire = async (q, p = []) => (await db.query(q, p)).rows;
-  const ancien = alea();
   let visiteur = membre;
   try {
     const verifier = await reconstruirePhaseSix(db);
@@ -322,9 +308,8 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     const { fermeture, ouvertureSansTaches } = await import("../preproduction/fermeture-rpc.mjs");
     await fichier(db, fermeture);
     await fichier(db, "supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
+    await fichier(db, "supabase/postdeploy-migrations/20261224142759_alpha_0_13_0_wargaming_seul.sql");
     await fichier(db, ouvertureSansTaches);
-    await lire("insert into public.joueurs(pseudo,roles,statut,code_acces_hash) " +
-      "values($1,'SuperAdmin','Actif',app_private.credential_hash($2))", [membre.nom, ancien]);
 
     // Exécuter le vrai gestionnaire HTTP et son SQL. Seuls les deux
     // fournisseurs distants et le transport HTTPS restent simulés.
@@ -352,9 +337,7 @@ test("Du navigateur au schéma MPP, reprise, premier commandant, décision et d�
     });
 
     await page.goto(site);
-    await reprendre(page).click();
-    await page.getByLabel("Ancien code MPP", { exact: true }).fill(ancien);
-    await bouton(page, "Vérifier mon code").click();
+    await connecter(page).click();
     await expect(titre(page, "En attente de validation")).toBeVisible();
     expect((await lire("select roles,statut from public.joueurs where pseudo=$1", [membre.nom]))[0])
       .toEqual({ roles: "Réserviste", statut: "Inactif" });

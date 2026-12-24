@@ -422,9 +422,9 @@ if($Mode -eq 'essai'){
  Ouvrir-DirectionMpp -Echeance ([DateTime]::UtcNow.AddMinutes(2)) -Essai -Service {
     param($op)
     switch($op.action){
-      'file'{return [pscustomobject]@{etat='file';demandes=@()}}
-      'examinerPremier'{return [pscustomobject]@{etat='apercu';pseudo='Chef_Essai';reference=[guid]::NewGuid().ToString();fin=[DateTimeOffset]::UtcNow.AddMinutes(1).ToUnixTimeMilliseconds()}}
-      'confirmerPremier'{if($op.accord){$compteur.accord++;return [pscustomobject]@{etat='valide'}}else{$compteur.refus++;return [pscustomobject]@{etat='annule'}}}
+      'file'{return [pscustomobject]@{etat='file';demandes=@();dossiers=@([pscustomobject]@{dossier=[guid]::NewGuid().ToString();pseudo='Joueur_Essai';grade=9;promotion=$false})}}
+      'examinerMembre'{return [pscustomobject]@{etat='apercu';pseudo='Joueur_Essai';grade=9;reference=[guid]::NewGuid().ToString();fin=[DateTimeOffset]::UtcNow.AddMinutes(1).ToUnixTimeMilliseconds()}}
+      'confirmerMembre'{if($op.accord){$compteur.accord++;return [pscustomobject]@{etat='valide'}}else{$compteur.refus++;return [pscustomobject]@{etat='annule'}}}
     }
  }
  if($compteur.accord -ne 1 -or $compteur.refus -ne 1){throw 'Duplicata.'}

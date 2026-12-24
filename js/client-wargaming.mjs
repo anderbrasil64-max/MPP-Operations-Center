@@ -1,7 +1,6 @@
 // L'origine vient de la configuration de la version, jamais du fragment de retour.
 const cleOnglet = "mpp.wg.onglet";
 const cleJoueur = "mpp.wg.joueur";
-const cleReprise = "mpp.wg.reprise";
 const hex = (b) =>
   Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("");
 const format = (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
@@ -19,7 +18,7 @@ export function clientWargaming(origine) {
     generation++;
     sessionStorage.removeItem(cleJoueur);
     sessionStorage.removeItem(cleOnglet);
-    sessionStorage.removeItem(cleReprise);
+    sessionStorage.removeItem("mpp.wg.reprise");
   }
   async function appel(route, donnees = {}) {
     const depart = generation;
@@ -62,7 +61,7 @@ export function clientWargaming(origine) {
         return { etat: "actif" };
       }
       return {
-        etat: ["attente", "preuve_requise"].includes(r.etat) ? r.etat : "refus",
+        etat: r.etat === "attente" ? r.etat : "refus",
       };
     } catch {
       return { etat: "indisponible" };
@@ -73,7 +72,6 @@ export function clientWargaming(origine) {
     const ticket = location.hash.slice(8);
     history.replaceState(null, "", location.pathname);
     const verificateur = sessionStorage.getItem(cleOnglet);
-    const reprise = sessionStorage.getItem(cleReprise) === "oui";
     oublier();
     if (!format(ticket) || !format(verificateur)) return { etat: "refus" };
     const depart = generation;
@@ -81,13 +79,12 @@ export function clientWargaming(origine) {
     let utilise = false;
     return {
       etat: "pret",
-      reprise,
-      async echanger(ancienCode) {
+      async echanger() {
         if (utilise || depart !== generation || performance.now() >= limite) {
           return { etat: "refus" };
         }
         utilise = true;
-        return appel("ouvrir", { ticket, verificateur, ancienCode });
+        return appel("ouvrir", { ticket, verificateur });
       },
     };
   }
@@ -95,7 +92,7 @@ export function clientWargaming(origine) {
     preparerRetour,
     aUneSession: () => format(sessionStorage.getItem(cleJoueur)),
     oublier,
-    async commencer(reprise = false) {
+    async commencer() {
       oublier();
       const verificateur = hex(crypto.getRandomValues(new Uint8Array(32)));
       const empreinte = await crypto.subtle.digest(
@@ -103,12 +100,11 @@ export function clientWargaming(origine) {
         new TextEncoder().encode(verificateur),
       );
       sessionStorage.setItem(cleOnglet, verificateur);
-      if (reprise === true) sessionStorage.setItem(cleReprise, "oui");
       location.assign(base + "depart?onglet=" + hex(new Uint8Array(empreinte)));
     },
-    async terminer(ancienCode) {
+    async terminer() {
       const retour = preparerRetour();
-      return retour.etat === "pret" ? retour.echanger(ancienCode) : retour;
+      return retour.etat === "pret" ? retour.echanger() : retour;
     },
     moi: () => appel("moi"),
     clan: (action, champs = {}) => appel("clan", { ...champs, action }),

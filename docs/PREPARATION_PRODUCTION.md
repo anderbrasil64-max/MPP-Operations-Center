@@ -1,6 +1,27 @@
 # MPP · Préparation de la mise en service
 
-**Étape 10 · Direction privée.** La version de test Alpha 0.13.0.13 conserve la page publique de maintenance. Ni le site du clan ni les tâches automatiques ne sont publiés ou relancés par ce lot. Le nom du candidat, les numéros de compte et les paramètres du propriétaire restent hors Git.
+## Alpha 0.13.0.15 · Procédure actuelle
+
+Le site accepte uniquement Wargaming EU pour les joueurs. Le contrôle OVHcloud vérifie le clan et le grade. Le propriétaire ouvre la console Windows avec son compte Auth réservé et son second facteur. Aucune authentification de joueur ne donne les droits techniques.
+
+### Décider d’une demande
+
+1. Le joueur se connecte et attend une décision. Le propriétaire peut présenter son profil de joueur de la même façon.
+2. Depuis la console privée, actualiser la liste puis examiner le dossier. Vérifier le pseudo et le grade renvoyés par le serveur. Le commandant doit avoir une preuve de moins de cinq minutes. Son absence ne bloque aucun autre grade.
+3. Confirmer le dossier affiché. La confirmation est liée à la session, à la version du dossier, au grade et à une échéance courte. Une nouvelle consultation du clan et un verrou transactionnel précèdent l’écriture. Après une réponse incertaine, actualiser la liste avant toute autre action.
+4. Le joueur se reconnecte avec Wargaming après validation. La règle de subordination et l’interdiction d’auto-validation s’appliquent aux officiers connectés comme joueurs.
+
+### Ordre de basculement
+
+- Contrôler les 18 versions précédentes, répéter sur une base isolée et comparer la simulation CLI liée à la seule migration `alpha_0_13_0_wargaming_seul`. Vérifier l’archive chiffrée hors dépôt par restauration en mémoire.
+- Fermer les écritures et suspendre les tâches. Vérifier les comptes, l’intégrité, les tâches et la file HTTP. Appliquer la migration en phase 06. Elle remplace la signature de `mpp_wg.ouvrir` et crée la contrainte de nullité des trois anciens champs, sans supprimer de données.
+- Déployer les deux services compatibles et vérifier les refus. La remise à zéro initiale est une opération distincte, transactionnelle et à usage unique autorisée par le propriétaire. Elle cible les 18 tables applicatives et valide la contrainte dans la même transaction. Préserver l’état de livraison, les séquences, la configuration, le coffre et Auth. Ne jamais intégrer cette opération dans un déploiement récurrent.
+- Vérifier le résultat avant de rouvrir sans tâches. Contrôler le départ et l’annulation de la connexion, puis reprendre séparément les trois tâches qualifiées. Conserver la diffusion collective désactivée. Publier l’artefact vérifié et contrôler les réponses HTTPS et les ressources versionnées.
+- En cas d’écart, fermer les écritures et les tâches, garder la contrainte et l’ancien accès fermé. Corriger le service compatible sous maintenance. Toute récupération d’archive se fait sur une copie isolée sans remettre de codes, de sessions ni de privilèges historiques en production.
+
+## Archives des qualifications antérieures
+
+Les essais ci-dessous documentent l’ancien blocage du profil personnel et l’ancien ordre des nominations. Ils ne décrivent plus les règles de production.
 
 ## Accès du propriétaire
 

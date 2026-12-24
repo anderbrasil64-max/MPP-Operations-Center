@@ -35,8 +35,8 @@ type Configuration = {
   titulaire: string;
   facteur: string;
   clan: number;
-  // Fiche personnelle exclue des décisions. Aucun compte de jeu ne sert à se connecter.
-  exclure: number;
+  // Le banc historique peut exclure une fiche. La direction Auth est indépendante.
+  exclure: number | null;
   transaction: Transaction;
   authentifier: (preuve: string, q: Lire) => Promise<Identite | null>;
   consulter: ReturnType<typeof consulterOvh>;
@@ -63,8 +63,8 @@ export function creerDirection(config: Configuration) {
   exiger(
     uuid(titulaire) && uuid(facteur) && titulaire !== facteur && positif(clan),
   );
-  exiger(positif(exclure));
-  const parametres = [clan, 0, exclure];
+  exiger(exclure === null || positif(exclure));
+  const parametres = [clan, 0, exclure ?? 0];
   let enCours: { dossier: ApercuEssai; auteur: Identite; fin: number } | null =
     null;
   let demandeEnCours = false;
@@ -84,7 +84,7 @@ export function creerDirection(config: Configuration) {
       "refus",
     );
     const [etat] = await q(
-      "select mpp_wg.disponible() and exists(select from public.joueurs where id=$1) as ok",
+      "select mpp_wg.disponible() and ($1::bigint is null or exists(select from public.joueurs where id=$1)) as ok",
       [exclure],
     );
     exiger(etat?.ok === true, "indisponible");
@@ -93,7 +93,7 @@ export function creerDirection(config: Configuration) {
 
   async function essai(preuve: string, b: Objet): Promise<Objet> {
     const preparer = config.essaiPremier;
-    exiger(preparer && !demandeEnCours, "refus");
+    exiger(preparer && exclure !== null && !demandeEnCours, "refus");
     const lecture = b.action === "examinerPremier";
     exiger(
       lecture
@@ -206,7 +206,9 @@ export function creerDirection(config: Configuration) {
         );
         exiger(
           cible && positif(Number(cible.compte)) &&
-            cibleAutorisee(exclure, Number(cible.joueur)),
+            (exclure === null
+              ? positif(Number(cible.joueur))
+              : cibleAutorisee(exclure, Number(cible.joueur))),
           "refus",
         );
         return cible;
@@ -223,7 +225,10 @@ export function creerDirection(config: Configuration) {
         await q("set local lock_timeout='3s'", []);
         await verifier(q, preuve, origine);
         const joueur = Number(debut.joueur);
-        exiger(cibleAutorisee(exclure, joueur), "refus");
+        exiger(
+          exclure === null ? positif(joueur) : cibleAutorisee(exclure, joueur),
+          "refus",
+        );
         await q("select app_private.verrou_auth_joueur($1)", [joueur]);
         const [d] = await q(
           "select r.discord_id,r.discord_username,l.compte,l.joueur,l.grade,l.wot,l.revision" +

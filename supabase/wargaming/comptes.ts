@@ -166,15 +166,7 @@ export function creerComptes(
   async function ouvrir(b: Ligne) {
     if (
       !hex(b.ticket) || !hex(b.verificateur) ||
-      Object.keys(b).some((k) =>
-        !["ticket", "verificateur", "ancienCode"].includes(k)
-      )
-    ) return refus();
-    const code = b.ancienCode;
-    if (
-      code !== undefined &&
-      (typeof code !== "string" || !code.length ||
-        new TextEncoder().encode(code).length > 256)
+      Object.keys(b).some((k) => !["ticket", "verificateur"].includes(k))
     ) return refus();
     const preuves = [h(b.ticket), h(b.verificateur)];
     const p = await une(
@@ -187,10 +179,9 @@ export function creerComptes(
     if (!r) return indisponible();
     const jeton = tirage();
     const ligne = await une(
-      "select mpp_wg.ouvrir(decode($1,'hex'),decode($2,'hex'),$3,decode($4,'hex'),$5,$6) as etat",
+      "select mpp_wg.ouvrir(decode($1,'hex'),decode($2,'hex'),decode($3,'hex'),$4,$5) as etat",
       [
         ...preuves,
-        code ?? null,
         hSession(jeton),
         "absent" in r ? 0 : r.rang,
         r.date,
@@ -198,7 +189,7 @@ export function creerComptes(
     );
     const etat = ligne?.etat;
     if (etat === "actif") return repondre("actif", 200, { session: jeton });
-    if (etat === "attente" || etat === "preuve_requise") {
+    if (etat === "attente") {
       return repondre(etat, 202);
     }
     return etat === "indisponible" || etat === "maintenance"

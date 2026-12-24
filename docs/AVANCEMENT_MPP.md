@@ -6,14 +6,18 @@ Chaque bilan MPP se termine par une jauge et son pourcentage. Le calcul suit dix
 | --- | --- | --- |
 | 1 | Maintenance, suspension des tâches et répétition de restauration | Validée |
 | 2 | Vérification de l’identité Wargaming et liaison privée avec OVHcloud | Validée |
-| 3 | Conservation des fiches, validation hiérarchique, révocation et première désignation en simulation | Validée |
+| 3 | Création via Wargaming, validation hiérarchique et révocation sur des comptes de test | Validée |
 | 4 | Présences personnelles et feuille collective vérifiées sur comptes fictifs | Validée |
 | 5 | Gestion des compétitions, contrôle des dates et des modifications concurrentes | Validée |
 | 6 | Demande Discord, réception d’une identité fictive et décision d’un supérieur | Validée |
 | 7 | Droits des onze grades, vérifications PostgreSQL et interface sur trois formats | Validée |
 | 8 | Qualification réelle du parcours intégré sous accès restreint, dont Discord et les notifications | Validée |
 | 9 | Préparation de production, revue des secrets et sauvegardes, candidature du commandant sous réserve d’un accord nominatif séparé | Préparation validée |
-| 10 | Mise en service autorisée, vérification du site, des accès, des tâches et du retour arrière | En cours sous maintenance |
+| 10 | Mise en service autorisée, vérification du site, des accès, des tâches et du retour arrière | Contrôles de publication |
+
+**Révision Alpha 0.13.0.15.** La première connexion crée une nouvelle fiche via Wargaming seul. Le propriétaire peut valider n’importe quel membre vérifié, y compris son profil joueur, depuis sa console privée. La nomination du commandant est indépendante de l’ouverture. Consulter la [procédure actuelle](PREPARATION_PRODUCTION.md) et la [liste de vérification](RELEASE_CHECKLIST.md).
+
+## Historique des essais précédant l’ouverture
 
 Le 23 décembre, l’étape 8 a confirmé l’identité Wargaming, le clan via OVHcloud, l’interaction Discord signée et la réception d’un seul MP privé. Les deux fonctions de test ont été restaurées. Le site et les tâches restent fermés. Le propriétaire a vérifié sa connexion privée avec son second facteur, puis la fermeture de sa session. Wargaming a confirmé le grade du candidat. L’accord sur son futur dossier reste à recueillir après sa connexion. Les décisions et les rappels programmés ont été testés sur des données fictives. Les conditions à lever avant l’ouverture figurent dans la [préparation de production](PREPARATION_PRODUCTION.md). Le suivi détaillé de livraison reste dans [la liste de vérification](RELEASE_CHECKLIST.md).
 

@@ -60,7 +60,8 @@ export async function verifierDirection({ sessions, joueurs, lire, banc, clan, c
     }
   };
   const traiter=creerDirection(config);
-  for(const exclure of [null,undefined,0,-1])assert.throws(()=>creerDirection({...config,exclure}));
+  for(const exclure of [undefined,0,-1])assert.throws(()=>creerDirection({...config,exclure}));
+  assert.equal((await creerDirection({...config,exclure:null})(ticket,{action:"file"})).etat,"file");
   const introuvable=creerDirection({...config,exclure:2147483647});
   assert.equal((await introuvable(ticket,{action:"file"})).etat,"indisponible");
   const ouvrir = (preuve=ticket) => traiter(preuve,{action:"file"});
