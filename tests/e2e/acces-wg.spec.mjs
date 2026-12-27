@@ -332,7 +332,7 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await fichier(db, fermeture);
     await fichier(db, "supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
     await fichier(db, "supabase/postdeploy-migrations/20261224142759_alpha_0_13_0_wargaming_seul.sql");
-    await fichier(db, "supabase/postdeploy-migrations/20261227140003_alpha_0_15_0_couleur_compte.sql");
+    await fichier(db, "supabase/postdeploy-migrations/20261227180825_alpha_0_15_0_couleur_compte.sql");
     await fichier(db, ouvertureSansTaches);
 
     // Exécuter le vrai gestionnaire HTTP et son SQL. Seuls les deux
