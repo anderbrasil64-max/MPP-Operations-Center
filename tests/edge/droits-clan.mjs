@@ -116,6 +116,41 @@ export async function verifierActivites({ scenario, post, sessions, joueurs, lir
     assert.equal((await appeler(1, "creer", futurProche)).status, 409);
     assert.ok(!(await liste()).some(c => c.nom === futurProche.nom));
   });
+  const lundi = 60 + (8 - new Date(futur(60)).getUTCDay()) % 7;
+  const serie = () => ({ ...creer(4), nom: "Ligue du soir", date: futur(lundi - 1), fin: futur(lundi + 9),
+    jours: [1, 3], horaires: "21:15,20:30" });
+  await scenario("Série · une fiche, quatre journées, horaires communs, rejeu et réponses indépendantes", async () => {
+    const demande = serie();
+    for (let grade = 5; grade <= 11; grade++) {
+      assert.equal((await appeler(grade, "creerSerie", demande)).status, 403);
+    }
+    const ok = await appeler(4, "creerSerie", demande);
+    assert.equal(ok.status, 200);
+    assert.equal((await appeler(4, "creerSerie", demande)).competition, ok.competition);
+    assert.equal((await appeler(4, "creerSerie", { ...demande, jours: [1] })).status, 409);
+    const fiches = (await liste()).filter(c => c.nom === demande.nom);
+    assert.equal(fiches.length, 1);
+    assert.deepEqual(fiches[0].jours.map(d => d.date), [0, 2, 7, 9].map(n => futur(lundi + n)));
+    assert.ok(fiches[0].jours.every(d => d.horaires === "20:30,21:15"));
+    const relire = async () => (await appeler(9, "planning")).jours.filter(d => d.nom === demande.nom);
+    const jours = await relire();
+    assert.equal(jours.length, 4);
+    assert.equal((await appeler(9, "presence", presence(jours[0], "Absent", ""))).status, 200);
+    assert.deepEqual((await relire()).map(d => d.statut),
+      ["Absent", "Non renseigné", "Non renseigné", "Non renseigné"]);
+  });
+  await scenario("Série · saisies invalides et dates passées sans aucune création partielle", async () => {
+    const initial = await liste();
+    for (const erreur of [{ jours: [] }, { jours: [7, 7] }, { jours: [0] }, { jours: ["2"] }, { jours: [8] },
+      { fin: futur(lundi - 2) }, { fin: "2030-02-30" }, { fin: futur(lundi - 1) },
+      { fin: futur(lundi + 366), jours: [1, 2, 3, 4, 5, 6, 7] }, { horaires: "21:00,21:00" }]) {
+      assert.equal((await appeler(4, "creerSerie", { ...serie(), ...erreur })).status, 422);
+    }
+    const ancienne = { ...serie(), date: futur(-2), fin: futur(4), jours: [1, 2, 3, 4, 5, 6, 7] };
+    assert.equal((await appeler(4, "creerSerie", ancienne)).status, 409);
+    assert.equal((await lire("select 1 from app_private.admin_operations where operation_id=$1", [ancienne.operation])).length, 0);
+    assert.deepEqual(await liste(), initial);
+  });
   await scenario("Discord · demande authentifiée, hiérarchie, refus, accord et rejeu pour chaque grade", async () => {
     const dossiers = async (g) => (await appeler(g, "discord")).demandes;
     const dossier = async (g, n) => (await dossiers(g)).find(d => d.nom === "Pilote_" + n);

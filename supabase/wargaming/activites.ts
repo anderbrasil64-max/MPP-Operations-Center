@@ -34,6 +34,10 @@ const formats = new Map<string, [number, string]>([
   ["generales", [4, "jour version"]],
   ["competitions", [4, ""]],
   ["creer", [4, "operation nom description statut date horaires public"]],
+  ["creerSerie", [
+    4,
+    "operation nom description statut date fin jours horaires public",
+  ]],
   ["modifier", [4, "competition version nom description statut"]],
   ["ajouterDate", [4, "competition version date horaires"]],
   ["retirerDate", [4, "competition version jour"]],
@@ -66,6 +70,36 @@ function creneaux(v: unknown, vide = false) {
   );
   return parts.sort().join(",");
 }
+function jourCivil(valeur: unknown) {
+  exiger(typeof valeur === "string" && /^20\d\d-\d\d-\d\d$/.test(valeur));
+  const date = new Date(valeur + "T00:00:00Z");
+  exiger(
+    Number.isFinite(date.valueOf()) &&
+      date.toISOString().slice(0, 10) === valeur,
+  );
+  return date;
+}
+
+// Le serveur recalcule la liste à partir des bornes inclusives et des jours ISO.
+function datesSerie(b: Objet) {
+  const debut = jourCivil(b.date), fin = jourCivil(b.fin), jours = b.jours;
+  exiger(
+    debut <= fin && Array.isArray(jours) && jours.length > 0 &&
+      jours.length <= 7,
+  );
+  exiger(jours.every((j) => Number.isInteger(j) && j >= 1 && j <= 7));
+  const semaine = new Set(jours);
+  exiger(semaine.size === jours.length);
+  const dates: string[] = [];
+  for (const d = debut; d <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
+    if (!semaine.has(d.getUTCDay() || 7)) continue;
+    exiger(dates.length < 366);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+  exiger(dates.length > 0);
+  return dates;
+}
+
 function valider(b: Objet, grade: number) {
   exiger(typeof b.action === "string");
   const format = formats.get(b.action);
@@ -108,12 +142,7 @@ function valider(b: Objet, grade: number) {
     exiger(typeof b.public === "string" && publics.has(b.public));
   }
   if ("date" in b) {
-    exiger(typeof b.date === "string" && /^20\d\d-\d\d-\d\d$/.test(b.date));
-    const date = new Date(b.date + "T00:00:00Z");
-    exiger(
-      Number.isFinite(date.valueOf()) &&
-        date.toISOString().slice(0, 10) === b.date,
-    );
+    jourCivil(b.date);
     creneaux(b.horaires);
   }
   if (b.action === "presence") {
@@ -288,7 +317,8 @@ async function gerer(q: Lire, m: Membre, b: Objet): Promise<Objet> {
       }),
     };
   }
-  if (b.action === "creer") {
+  if (b.action === "creer" || b.action === "creerSerie") {
+    const serie = b.action === "creerSerie" ? datesSerie(b) : null;
     const op = String(b.operation);
     const digest = version(
       m.revision,
@@ -298,6 +328,7 @@ async function gerer(q: Lire, m: Membre, b: Objet): Promise<Objet> {
       b.date,
       b.horaires,
       b.public,
+      ...(serie ? [b.fin, serie] : []),
     );
     const [nouvelle] = await q(
       `insert into app_private.admin_operations(operation_id,joueur_id,session_id,action,request_digest)
@@ -329,7 +360,19 @@ async function gerer(q: Lire, m: Membre, b: Objet): Promise<Objet> {
         m.pseudo,
       ],
     );
-    await ajouter(q, Number(c.id), b);
+    if (serie) {
+      // Une seule insertion dans la transaction de création. Un écart annule toute la fiche.
+      const inseres = await q(
+        `insert into public.dates_competition(competition_id,date_competition,horaires)
+         select $1,jour,$3 from unnest(string_to_array($2, ',')::date[]) as d(jour)
+         where $4::date >= (clock_timestamp() at time zone 'Europe/Paris')::date
+         returning id`,
+        [Number(c.id), serie.join(","), creneaux(b.horaires), String(b.date)],
+      );
+      exiger(inseres.length === serie.length, "conflit");
+    } else {
+      await ajouter(q, Number(c.id), b);
+    }
     const resultat = { etat: "ok", competition: Number(c.id) };
     await q(
       "update app_private.admin_operations set resultat=jsonb_build_object('etat','ok','competition',$2::bigint),termine_a=clock_timestamp() where operation_id=$1",

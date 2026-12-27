@@ -1,4 +1,28 @@
 // Toutes les dates de compétition sont des jours civils de Paris.
+export const joursSemaine = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+
+// Lundi = 1, dimanche = 7. Le calcul en UTC évite les décalages aux changements d’heure.
+export function datesProgrammees(debut, serie) {
+  const invalide = erreur => ({ dates: [], erreur });
+  const valide = s => /^20\d{2}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) &&
+    new Date(s).toISOString().slice(0, 10) === s;
+  if (!valide(debut)) return invalide("Choisis une date de début.");
+  if (!serie) return { dates: [debut] };
+  if (!valide(serie.fin)) return invalide("Choisis une date de fin.");
+  if (serie.fin < debut) return invalide("La fin doit être le même jour que le début ou après.");
+  const jours = new Set(serie.jours);
+  if (!jours.size || [...jours].some(j => !Number.isInteger(j) || j < 1 || j > 7)) {
+    return invalide("Sélectionne au moins un jour de la semaine.");
+  }
+  const dates = [], fin = Date.parse(serie.fin);
+  for (const date = new Date(debut); date.getTime() <= fin; date.setUTCDate(date.getUTCDate() + 1)) {
+    if (!jours.has(date.getUTCDay() || 7)) continue;
+    dates.push(date.toISOString().slice(0, 10));
+    if (dates.length > 366) return invalide("Limite de 366 dates dépassée. Réduis la période ou le nombre de jours cochés.");
+  }
+  return dates.length ? { dates } : invalide("Aucun jour coché ne tombe dans cette période. Modifie les dates ou les jours.");
+}
+
 export function synthese(heures, membres) {
   return heures.map(heure => {
     const disponibles = membres.filter(m => String(m.horaires || "").split(",").some(h => h.trim() === heure));

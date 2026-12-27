@@ -18,7 +18,7 @@
   --or: #ffb364;
   --bleu: #7abfff;
   --violet: #baabff;
-  --photo: url("images/alpes-1920.webp?v=0.14.0");
+  --photo: url("images/alpes-1920.webp?v=0.14.1");
   --rail: clamp(228px, 17.5vw, 260px);
   --gouttiere: clamp(22px, 2.4vw, 44px);
   --rayon: 13px;
@@ -529,6 +529,49 @@ body:has(#modal-overlay) { overflow: hidden; }
 .wg-heures legend { padding-inline: 5px; font-size: .92rem; }
 .wg-formulaire textarea { resize: vertical; }
 .wg-formulaire input[type="date"] { min-width: 0; width: 100%; }
+.calendrier-coupe, .apercu-dates { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.calendrier-coupe { padding-block: 17px; border-block: 1px solid var(--ligne); }
+.calendrier-coupe fieldset { border: 0; padding: 0; }
+.calendrier-coupe legend { padding: 0; margin-bottom: 6px; }
+.mode-dates > div, .bornes-coupe { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.bornes-coupe:has([hidden]) { grid-template-columns: minmax(0,1fr); }
+.mode-dates label, .grille-semaine label {
+  display: flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer;
+  min-height: 45px; font-size: .9rem; font-weight: 580; background: var(--surface);
+  color: var(--texte); border: 1px solid var(--contour); border-radius: 9px;
+}
+.mode-dates label:has(:checked), .grille-semaine label:has(:checked) {
+  background: var(--nuance); border-color: var(--accent); color: var(--titre);
+}
+.mode-dates label:hover, .grille-semaine label:hover { border-color: var(--accent); }
+.mode-dates input[type="radio"], .grille-semaine input {
+  flex: none; width: 16px; height: 16px; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent);
+}
+.aide-semaine { display: flex; gap: 6px 12px; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+.wg-vue .choix-semaine {
+  flex: none; padding: 3px 4px; background: transparent; border: 0; min-height: 36px;
+  color: var(--accent); font-size: .85rem;
+}
+.wg-vue .choix-semaine:hover { background: var(--nuance); }
+.grille-semaine { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px, 1fr)); gap: 7px; }
+.grille-semaine label { justify-content: flex-start; padding-inline: 10px; }
+.apercu-dates { border: 1px solid var(--ligne); border-left: 3px solid var(--accent); border-radius: 10px;
+  padding: 14px; gap: 7px; background: var(--carte); overflow-wrap: anywhere; }
+.apercu-dates .wg-rubrique { font-size: .74rem; }
+.apercu-dates > div:empty { display: none; }
+.apercu-dates summary { cursor: pointer; color: var(--texte); font-size: .9rem; padding-block: 6px; }
+.liste-dates { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.liste-dates li { font-size: .85rem; padding: 5px 9px; border-radius: 6px; background: var(--surface); }
+@media (min-width: 980px) {
+  .grille-semaine { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .grille-semaine label { flex-direction: column; padding: 10px 0; gap: 5px; font-size: .85rem; }
+}
+@media (max-width: 480px) {
+  .bornes-coupe { grid-template-columns: minmax(0,1fr); }
+  .mode-dates > div { gap: 6px; }
+  .mode-dates label { font-size: .84rem; gap: 5px; }
+  .liste-dates li { flex: 1 1 120px; text-align: center; }
+}
 .wg-code { text-align: center; color: var(--accent); letter-spacing: .18em; font-size: clamp(1.45rem,5vw,2rem); background: var(--surface); padding: 14px; border-radius: 9px; }
 @media (min-width: 901px) {
   #app.wg-connecte { grid-template-columns: minmax(310px,.82fr) minmax(0,1.18fr); }
@@ -661,7 +704,7 @@ body:has(#modal-overlay) { overflow: hidden; }
 
 /* Alpha 0.14 · organisation du clan */
 @media (max-width: 760px) {
-  :root { --photo: url("images/alpes-1200.webp?v=0.14.0"); }
+  :root { --photo: url("images/alpes-1200.webp?v=0.14.1"); }
 }
 .chrono-mpp { display: block; margin-top: 6px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .preavis-mpp {

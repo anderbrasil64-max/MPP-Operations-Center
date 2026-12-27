@@ -16,6 +16,7 @@ const expected = new Set([
   "js/demarrer.js",
   "js/brouillon.mjs",
   "js/calendrier.mjs",
+  "js/programmation.mjs",
   "js/acces-wg.mjs",
   "js/admin-auth.mjs",
   "js/administration.mjs",

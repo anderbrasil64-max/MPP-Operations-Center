@@ -1,3 +1,9 @@
+## Alpha 0.14.1 · 27 décembre 2026
+
+- Dans « Compétitions », choisir « Une journée » ou « Plusieurs jours ». Pour une période, sélectionner les jours de la semaine puis saisir les horaires communs, en heure de Paris. Les bornes sont incluses quand leur jour est coché.
+- L’aperçu indique les dates retenues, jusqu’à 366 journées par création. Le brouillon conserve le choix des jours, les horaires et les bornes pendant 30 minutes dans le même onglet.
+- Une seule fiche rassemble toutes les journées. Chaque date a sa propre feuille de présence. Le serveur vérifie la période et le grade de l’officier puis enregistre l’ensemble en une transaction. Une nouvelle tentative avec la même référence évite les doublons.
+
 ## Alpha 0.14.0 · 24 décembre 2026
 
 - Le commandant voit le délai Wargaming. L’administration actualise les demandes visibles et conserve le filtre de recherche. Une preuve expirée ne permet aucune décision.

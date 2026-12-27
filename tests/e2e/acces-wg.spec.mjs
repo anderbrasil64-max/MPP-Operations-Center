@@ -377,10 +377,29 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await bouton(page, "Créer la compétition").click();
     await expect(page.getByText("Compétition créée.")).toBeVisible();
     await verifierVue(page);
+    await bouton(page, "Nouvelle compétition").click();
+    await page.getByLabel("Nom de la compétition").fill("Ligue des sommets");
+    await page.getByLabel("État des inscriptions").selectOption("Ouverte");
+    await page.getByLabel("Plusieurs jours", { exact: true }).check();
+    const dans = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const lundi = 35 + (8 - new Date(dans(35)).getUTCDay()) % 7;
+    await page.getByLabel("Date de début").fill(dans(lundi - 1));
+    await page.getByLabel("Date de fin incluse").fill(dans(lundi + 9));
+    await page.getByLabel("Lundi", { exact: true }).check();
+    await page.getByLabel("Mercredi", { exact: true }).check();
+    await page.getByLabel("Horaires de Paris").fill("20:30, 21:15");
+    await expect(page.locator(".apercu-dates strong")).toHaveText("4 journées · 20:30 · 21:15");
+    await verifierVue(page);
+    await bouton(page, "Créer la compétition").click();
+    await expect(page.getByText("Compétition créée pour 4 journées.")).toBeVisible();
+    const calendrier = await lire(`select d.date_competition::text as date, d.horaires from public.dates_competition d
+      join public.competitions c on c.id=d.competition_id where c.nom=$1 order by d.date_competition`, ["Ligue des sommets"]);
+    expect(calendrier).toEqual([0, 2, 7, 9].map(n => ({ date: dans(lundi + n), horaires: "20:30,21:15" })));
     await bouton(page, "Retour au profil").click();
     await expect(bouton(page, "Indiquer ma présence")).toBeVisible();
     await bouton(page, "Mes présences").click();
     await expect(page.getByRole("region", { name: "Calendrier mensuel" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Répondre pour Ligue des sommets/ })).toHaveCount(4);
     await page.getByRole("button", { name: /Répondre pour Coupe des Alpes/ }).click();
     await page.getByLabel("Ma réponse").selectOption("Présent");
     await page.getByLabel("22:00").uncheck();
@@ -389,7 +408,7 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
     await expect(page.getByText("Réponse enregistrée pour Coupe des Alpes.")).toBeVisible();
     await bouton(page, "Retour au profil").click();
     await bouton(page, "Présences du clan").click();
-    await page.locator("section").filter({ hasText: "Coupe des Alpes" }).getByRole("button", { name: "Voir la feuille" }).click();
+    await page.locator("section.wg-carte").filter({ hasText: "Coupe des Alpes" }).getByRole("button", { name: "Voir la feuille" }).click();
     await expect(page.getByText("Présent · 20:30 · 21:15")).toBeVisible();
     await expect(page.locator(".creneau strong")).toHaveText(["Présents · 1", "Présents · 1", "Présents · 0"]);
     await page.getByLabel("Effectif visé par créneau").fill("3");
@@ -458,6 +477,65 @@ test("Du navigateur au schéma MPP, compte neuf, premier commandant, décision e
   } finally {
     await db.close();
   }
+});
+
+test("Période, sélection au clavier, reprise du brouillon et retour à une journée", async ({ page }) => {
+  const suivi = await simuler(page);
+  suivi.repere = alea();
+  const envois = [];
+  suivi.clan = (b, r) => {
+    if (b.action === "accueil") return r({ etat: "ok", jours: [], historique: [], lie: true, active: true });
+    if (b.action === "competitions") return r({ etat: "ok", competitions: [] });
+    if (["creerSerie", "creer"].includes(b.action)) {
+      envois.push(b);
+      return r({ etat: "ok" });
+    }
+    return r({}, 403);
+  };
+  await page.goto(site);
+  await connecter(page).click();
+  await bouton(page, "Compétitions").click();
+  await bouton(page, "Nouvelle compétition").click();
+  const champ = name => page.getByLabel(name, { exact: true });
+  await expect(champ("Une journée")).toBeChecked();
+  await champ("Nom de la compétition").fill("Ligue hebdomadaire");
+  await champ("Date de jeu").fill("2030-01-01");
+  await champ("Horaires de Paris").fill("21:15, 20:30");
+  await champ("Une journée").press("ArrowRight");
+  await expect(champ("Plusieurs jours")).toBeChecked();
+  await champ("Date de fin incluse").fill("2030-01-02");
+  await bouton(page, "Créer la compétition").click();
+  await expect(page.getByRole("alert")).toContainText("Sélectionne au moins");
+  await champ("Lundi").press("Space");
+  await expect(page.locator(".apercu-dates")).toContainText("Aucun jour coché");
+  await bouton(page, "Créer la compétition").click();
+  expect(envois).toHaveLength(0);
+  await champ("Date de fin incluse").fill("2030-01-14");
+  await bouton(page, "Tout cocher").click();
+  await expect(page.locator(".apercu-dates strong")).toContainText("14 journées");
+  await page.locator(".apercu-dates summary").click();
+  await expect(page.locator(".liste-dates li:visible")).toHaveCount(14);
+  await bouton(page, "Tout décocher").click();
+  await champ("Lundi").check();
+  await champ("Mercredi").check();
+  await bouton(page, "Annuler").click();
+  await bouton(page, "Reprendre le brouillon").click();
+  await expect(champ("Date de fin incluse")).toHaveValue("2030-01-14");
+  for (const nom of ["Plusieurs jours", "Lundi", "Mercredi"]) await expect(champ(nom)).toBeChecked();
+  await expect(page.locator(".apercu-dates strong")).toHaveText("4 journées · 20:30 · 21:15");
+  expect(await page.locator(".liste-dates time").evaluateAll(els => els.map(el => el.dateTime)))
+    .toEqual(["2030-01-02", "2030-01-07", "2030-01-09", "2030-01-14"]);
+  await champ("Date de fin incluse").fill("2029-12-31");
+  await expect(page.locator(".apercu-dates")).toContainText("La fin doit");
+  await champ("Une journée").check();
+  await expect(champ("Date de fin incluse")).toBeHidden();
+  await bouton(page, "Créer la compétition").click();
+  await expect(page.getByText("Compétition créée.")).toBeVisible();
+  expect(envois).toHaveLength(1);
+  expect(envois[0]).toMatchObject({ action: "creer", date: "2030-01-01" });
+  expect(envois[0].fin).toBeUndefined();
+  expect(envois[0].jours).toBeUndefined();
+  expect(suivi.erreurs).toEqual([]);
 });
 
 test("Brouillon après expiration et panne, reprise réservée au dossier et sans double création", async ({ page }) => {

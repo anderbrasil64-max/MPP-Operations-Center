@@ -1,5 +1,6 @@
-import { retrouver, retenir, effacerBrouillon } from "./brouillon.mjs?v=0.14.0";
-import { calendrier, synthese } from "./calendrier.mjs?v=0.14.0";
+import { retrouver, retenir, effacerBrouillon } from "./brouillon.mjs?v=0.14.1";
+import { calendrier, datesProgrammees, synthese } from "./calendrier.mjs?v=0.14.1";
+import { programmation } from "./programmation.mjs?v=0.14.1";
 // Vue du membre. Chaque lecture et chaque décision repassent par la session du serveur.
 const dateParis = new Intl.DateTimeFormat("fr-FR", {
   weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris"
@@ -189,9 +190,10 @@ export function creerActivites({
           texte(b.champs.nom), texte(b.champs.description), texte(b.champs.date + " · " + b.champs.horaires),
           secondaire("Revoir les compétitions", () => gestion(false)));
       }
+      const prevues = new Set(datesProgrammees(b.champs.date, b.serie).dates);
       if (!b.competition && b.envoi && liste.some(v => v.nom === b.champs.nom.trim() &&
-        v.jours.some(d => d.date === b.champs.date))) {
-        return gestion(false, "Une compétition de même nom existe déjà à cette date. Vérifie la liste avant de supprimer ton brouillon.");
+        v.jours.some(d => prevues.has(d.date)))) {
+        return gestion(false, "Une compétition de même nom existe déjà sur une date prévue. Vérifie la liste avant de supprimer ton brouillon.");
       }
       editer(source, b.dateSeule, b);
     }, () => gestion(false));
@@ -232,11 +234,13 @@ export function creerActivites({
     const operation = brouillon?.operation || crypto.randomUUID();
     const controles = { nom, description, statut, public: publicVise, date, horaires };
     if (brouillon) for (const [k, item] of Object.entries(controles)) item.controle.value = brouillon.champs[k];
+    const programme = !c ? programmation(date, horaires, brouillon?.serie) : null;
     const etat = element("small", { className: "etat-brouillon" }, brouillon
       ? "Brouillon restauré. Vérifie les informations avant d’enregistrer."
       : "Brouillon automatique dans cet onglet pendant 30 min. La déconnexion volontaire l’efface.");
     function sauvegarder(envoi = false) {
       const ok = retenir(identite(), { operation, competition: c?.competition, version: c?.version, dateSeule,
+        serie: programme?.lire(),
         envoi: envoi || brouillon?.envoi === true,
         champs: Object.fromEntries(Object.entries(controles).map(([k, v]) => [k, v.controle.value])) });
       etat.textContent = ok ? "Brouillon conservé 30 min dans cet onglet. La déconnexion volontaire l’efface." :
@@ -244,10 +248,15 @@ export function creerActivites({
     }
     const envoyer = () => {
       const heures = competitions.analyserHoraires(horaires.controle.value);
-      if ((!dateSeule && !nom.controle.value.trim()) ||
+      const prevision = programme?.calcul();
+      const serie = programme?.lire();
+      if ((!dateSeule && !nom.controle.value.trim()) || prevision?.erreur ||
         (ajouter && (!competitions.dateIsoValide(date.controle.value) || !heures.horaires.length ||
-          heures.invalides.length || heures.doublons.length))) {
+          heures.invalides.length || heures.doublons.length || heures.horaires.length > 32))) {
+        erreur.textContent = prevision?.erreur || "Vérifie le nom, la date et les horaires. Indique 1 à 32 horaires différents au format 20:30.";
         erreur.hidden = false;
+        erreur.tabIndex = -1;
+        erreur.focus();
         return;
       }
       const valeurs = c ? { competition: c.competition, version: c.version } : { operation, public: publicVise.controle.value };
@@ -255,20 +264,28 @@ export function creerActivites({
         nom: nom.controle.value.trim(), description: description.controle.value.trim(), statut: statut.controle.value
       });
       if (ajouter) Object.assign(valeurs, { date: date.controle.value, horaires: heures.horaires.join(",") });
+      if (serie) Object.assign(valeurs, serie);
       sauvegarder(true);
-      return appeler(!c ? "creer" : dateSeule ? "ajouterDate" : "modifier", valeurs,
+      const action = serie ? "creerSerie" : !c ? "creer" : dateSeule ? "ajouterDate" : "modifier";
+      return appeler(action, valeurs,
         () => {
           effacerBrouillon();
+          if (serie) return gestion(false, prevision.dates.length === 1 ? "Compétition créée pour 1 journée." :
+            "Compétition créée pour " + prevision.dates.length + " journées.");
           return gestion(false, !c ? "Compétition créée." : dateSeule ? "Date ajoutée." : "Modifications enregistrées.");
         },
         () => gestion(false));
     };
     const contenu = formulaire([
       dateSeule && texte(c.nom), !dateSeule && [nom.groupe, description.groupe, statut.groupe],
-      !c && publicVise.groupe, ajouter && [date.groupe, horaires.groupe], etat, erreur
+      !c && publicVise.groupe, programme?.zone || (dateSeule && [date.groupe, horaires.groupe]), etat, erreur
     ], c ? "Enregistrer" : "Créer la compétition", envoyer);
-    contenu.addEventListener("input", () => sauvegarder());
-    contenu.addEventListener("change", () => sauvegarder());
+    const modification = () => {
+      erreur.hidden = true;
+      sauvegarder();
+    };
+    contenu.addEventListener("input", modification);
+    contenu.addEventListener("change", modification);
     membre("Compétitions", !c ? "Nouvelle compétition" : dateSeule ? "Ajouter une date" : "Modifier la compétition",
       contenu, groupe(secondaire("Annuler", () => gestion(false))));
   }

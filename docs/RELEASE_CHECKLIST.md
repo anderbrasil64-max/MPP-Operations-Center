@@ -1,4 +1,11 @@
-# Publication de test Alpha 0.14.0
+# Publication de test Alpha 0.14.1
+
+1. Partir de la 0.14.0 (210139b). Vérifier sur copie la création sur un jour et sur plusieurs jours, les week-ends, les limites de période, les changements d’heure, la reprise et les horaires communs. Vérifier les onze grades, les réponses indépendantes et le rejet complet en cas de saisie invalide. Les tests utilisent des comptes fictifs, sans envoi Discord.
+2. Après les contrôles du dépôt et de GitHub, comparer le code déployé à la base de départ et mettre à jour uniquement activites.ts dans mpp-comptes-wg en préservant le point d’entrée privé et les paramètres d’authentification. Aucun changement de schéma, de tâche ou de secret. Ne pas rejouer les migrations.
+3. Vérifier les refus hors session. Publier depuis main avec la phrase de la version et les six attestations vérifiées. Contrôler les ressources, les versions, les chemins techniques, les services et les journaux. Ne pas créer de compétition réelle pour le test.
+4. Si nécessaire, inverser le changement dans un nouveau commit, contrôler puis republier la 0.14.0. Son interface gère déjà les compétitions à plusieurs dates. Rétablir ensuite le module serveur précédent si nécessaire, sans modifier les données ni les accès.
+
+## Publication de test Alpha 0.14.0
 
 Pour cette version, la base reste au niveau Wargaming seul. Ne rejouer ni migration, ni amorçage, ni tâche planifiée. Conserver les paramètres propres au projet des deux points d’entrée déployés et les protections JWT existantes. Vérifier le retour Wargaming, la preuve de cinq minutes, les trois profils, les refus et les expirations sur copie. Aucun envoi Discord réel pendant les essais.
 

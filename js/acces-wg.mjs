@@ -1,7 +1,7 @@
-import { effacerBrouillon } from "./brouillon.mjs?v=0.14.0";
-import { aVenir } from "./calendrier.mjs?v=0.14.0";
-import { clientWargaming } from "./client-wargaming.mjs?v=0.14.0";
-import { creerActivites } from "./activites-wg.mjs?v=0.14.0";
+import { effacerBrouillon } from "./brouillon.mjs?v=0.14.1";
+import { aVenir } from "./calendrier.mjs?v=0.14.1";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.14.1";
+import { creerActivites } from "./activites-wg.mjs?v=0.14.1";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",
@@ -72,7 +72,7 @@ export async function demarrerAcces() {
       element("div", { className: "entree-privee" }, bouton("Administration", async () => {
         const id = attente("Ouverture de l’administration…");
         try {
-          const { administration } = await import("./administration.mjs?v=0.14.0");
+          const { administration } = await import("./administration.mjs?v=0.14.1");
           if (id === vue) {
             effacerBrouillon();
             administration({ accueil, ecran, config, grades });
