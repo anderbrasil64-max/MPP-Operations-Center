@@ -186,6 +186,7 @@ test("Comptes MPP réels reconstitués, OpenID et OVH simulés", async (t) => {
         await assert.rejects(preparer({ db: {} }), /Désignation impossible/);
         await fichier(db, "supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
         await fichier(db, "supabase/postdeploy-migrations/20261224142759_alpha_0_13_0_wargaming_seul.sql");
+        await fichier(db, "supabase/postdeploy-migrations/20261227140003_alpha_0_15_0_couleur_compte.sql");
         await lire("select mpp_maintenance.piloter('ouvrir')");
       },
     );
@@ -742,6 +743,7 @@ test("Direction privée · validation d'un soldat avant le commandant, sans fich
     await fichier(db,fermeture);
     await fichier(db,"supabase/postdeploy-migrations/20261224133134_alpha_0_13_0_notifications_privees.sql");
     await fichier(db,"supabase/postdeploy-migrations/20261224142759_alpha_0_13_0_wargaming_seul.sql");
+    await fichier(db, "supabase/postdeploy-migrations/20261227140003_alpha_0_15_0_couleur_compte.sql");
     await fichier(db,ouvertureSansTaches);
     const banc=activitesJetables(db);
     const id=await identiteJetable(lire);

@@ -1,4 +1,4 @@
-import { datesProgrammees, joursSemaine } from "./calendrier.mjs?v=0.14.1";
+import { datesProgrammees, joursSemaine } from "./calendrier.mjs?v=0.15.0";
 
 const jourParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" });
 const formatJour = new Intl.DateTimeFormat("fr-FR", {

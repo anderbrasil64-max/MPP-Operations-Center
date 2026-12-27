@@ -46,33 +46,62 @@ export function aVenir(jours, maintenant = new Date()) {
   }).filter(d => !d.termine).sort((a, b) => a.date.localeCompare(b.date) ||
     (a.debut || "99").localeCompare(b.debut || "99"));
 }
-export function calendrier(jours, voir, element, bouton) {
+
+// Calendrier de consultation uniquement. Ce composant ne reçoit aucune action d’écriture.
+export function calendrier(jours, element, bouton) {
   const mois = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
   const complet = new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "UTC" });
-  const liste = [...new Set(jours.map(j => j.date.slice(0, 7)))].sort();
+  const aujourdhui = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(new Date());
+  const courant = aujourdhui.slice(0, 7);
+  const debut = new Date(courant + "-01T00:00:00Z");
   const zone = element("section", { className: "agenda-mpp", ariaLabel: "Calendrier mensuel" });
   const grille = element("div", { className: "mois-mpp" });
   const label = element("h3", { ariaLive: "polite" });
-  let index = 0;
-  const avant = bouton("Précédent", () => changer(-1), { ariaLabel: "Mois précédent avec compétition", className: "secondary-button", icon: false });
-  const apres = bouton("Suivant", () => changer(1), { ariaLabel: "Mois suivant avec compétition", className: "secondary-button", icon: false });
-  zone.append(element("div", { className: "mois-entete" }, [avant, label, apres]), grille,
-    element("p", { className: "wg-texte" }, "Sélectionne une date pour afficher ses compétitions."));
+  const detail = element("div", { className: "jour-personnel", ariaLive: "polite" });
+  const avant = bouton("Précédent", () => changer(-1), { ariaLabel: "Mois précédent", className: "secondary-button", icon: false });
+  const apres = bouton("Suivant", () => changer(1), { ariaLabel: "Mois suivant", className: "secondary-button", icon: false });
+  zone.append(element("div", { className: "mois-entete" }, [avant, label, apres]), grille, detail);
+  const index = new Map();
+  for (const d of jours) {
+    if (!index.has(d.date)) index.set(d.date, []);
+    index.get(d.date).push(d);
+  }
+  function consulter(cle, caseJour) {
+    grille.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === caseJour)));
+    detail.replaceChildren(element("h4", {}, complet.format(new Date(cle))),
+      ...index.get(cle).map(d => element("div", { className: "wg-ligne" }, [
+        element("strong", {}, d.nom), element("span", {},
+          [d.statut === "Non renseigné" ? "Sans réponse" : d.statut,
+            d.statut === "Absent" ? "" : (d.dispos || d.horaires || "").split(",").join(" · ")].filter(Boolean).join(" · "))
+      ])));
+  }
   function changer(delta) {
-    index = Math.max(0, Math.min(index + delta, liste.length - 1));
-    const debut = new Date(liste[index] + "-01T00:00:00Z");
+    debut.setUTCMonth(debut.getUTCMonth() + delta);
+    const cleMois = debut.toISOString().slice(0, 7);
     label.textContent = mois.format(debut);
-    avant.disabled = index === 0;
-    apres.disabled = index === liste.length - 1;
+    avant.disabled = cleMois === courant;
+    apres.disabled = cleMois === "2099-12";
     const cases = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(n => element("strong", {}, n));
-    for (let i = 0; i < (debut.getUTCDay()+6)%7; i++) cases.push(element("span"));
-    for (let j = 1; debut.toISOString().startsWith(liste[index]); j++, debut.setUTCDate(j)) {
-      const cle = debut.toISOString().slice(0, 10);
-      const dates = jours.filter(v => v.date === cle);
-      cases.push(dates.length ? bouton(String(j), () => voir(dates), { icon: false,
-        ariaLabel: complet.format(debut) + " · " + dates.map(d => d.nom).join(", ") }) : element("span", {}, String(j)));
+    for (let i = 0; i < (debut.getUTCDay()+6)%7; i++) cases.push(element("span", { className: "hors-mois" }));
+    const jour = new Date(debut);
+    let premier;
+    for (let n = 1; jour.getUTCMonth() === debut.getUTCMonth(); n++, jour.setUTCDate(n)) {
+      const cle = jour.toISOString().slice(0, 10);
+      const dates = index.get(cle);
+      if (!dates) {
+        cases.push(element("span", { ariaCurrent: cle === aujourdhui ? "date" : null }, String(n)));
+        continue;
+      }
+      const b = bouton(String(n), () => consulter(cle, b), { icon: false,
+        ariaLabel: complet.format(jour) + " · " + dates.map(d => d.nom).join(", ") });
+      if (cle === aujourdhui) b.setAttribute("aria-current", "date");
+      b.append(element("small", { ariaHidden: "true" }, dates.length === 1 ? dates[0].nom : dates.length + " compétitions"));
+      cases.push(b);
+      premier ??= { cle, b };
     }
     grille.replaceChildren(...cases);
+    if (premier) consulter(premier.cle, premier.b);
+    else detail.replaceChildren(element("p", { className: "wg-texte" }, "Aucune compétition prévue ce mois-ci."));
   }
   changer(0);
   return zone;

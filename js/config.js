@@ -2,7 +2,7 @@
   "use strict";
 
   global.MPP_CONFIG = Object.freeze({
-    version: "Alpha 0.14.1 - Interface MPP",
+    version: "Alpha 0.15.0 - Interface MPP",
     accesWargamingOuvert: true,
     supabaseUrl: "https://icguokxqrnqdjafqvzyz.supabase.co",
     supabasePublishableKey: "sb_publishable_Twp9mcx7CQdS_weNNUPtTQ_8V1s_Z_R",

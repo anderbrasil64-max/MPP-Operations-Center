@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { Lire } from "./comptes.ts";
 import { mesRappels, reconfirmer, suivis } from "./rappels.ts";
 import { cibleDiscord, discord } from "./discord.ts";
+import { pilotage } from "./pilotage.ts";
 
 import {
   exiger,
@@ -25,6 +26,11 @@ type Config = {
 };
 
 const formats = new Map<string, [number, string]>([
+  ["apparence", [11, "couleur ancienne"]],
+  ["tableau", [4, ""]],
+  ["aujourdhui", [4, ""]],
+  ["effectif", [4, ""]],
+  ["journal", [4, ""]],
   ["preferences", [10, ""]],
   ["modifierRappels", [10, "revision active"]],
   ["reconfirmer", [10, "jour version dossier"]],
@@ -116,6 +122,11 @@ function valider(b: Objet, grade: number) {
     exiger(typeof b.version === "string" && /^[a-f0-9]{64}$/.test(b.version));
   }
   if ("dossier" in b) exiger(uuid(b.dossier));
+  if (b.action === "apparence") {
+    const teinte = (v: unknown) =>
+      typeof v === "string" && /^#[0-9a-f]{6}$/.test(v);
+    exiger(teinte(b.couleur) && (b.ancienne === null || teinte(b.ancienne)));
+  }
   if (b.action === "modifierRappels") {
     exiger(
       typeof b.active === "boolean" &&
@@ -227,6 +238,7 @@ async function planning(q: Lire, m: Membre, b: Objet): Promise<Objet> {
           }
           : {}),
         jour: Number(d.id),
+        competition: Number(d.competition_id),
         nom: d.nom,
         ouverture: d.ouverture,
         description: d.description,
@@ -481,6 +493,23 @@ export async function activite(b: Objet, c: Config): Promise<Objet> {
       valider(b, m.grade);
       let resultat: Objet;
       switch (b.action) {
+        case "apparence": {
+          // Une autre session peut avoir enregistré une couleur depuis l'ouverture.
+          const [maj] = await q(
+            `update mpp_wg.liens set couleur=$2 where joueur=$1
+              and (couleur is not distinct from $3::text or couleur=$2) returning couleur`,
+            [m.joueur, String(b.couleur), b.ancienne as string | null],
+          );
+          exiger(maj, "conflit");
+          resultat = { etat: "ok", couleur: maj.couleur };
+          break;
+        }
+        case "tableau":
+        case "aujourdhui":
+        case "effectif":
+        case "journal":
+          resultat = await pilotage(q, m, b.action);
+          break;
         case "accueil": {
           const agenda = await planning(q, m, { action: "planning" });
           const prefs = await mesRappels(q, m, { action: "preferences" });

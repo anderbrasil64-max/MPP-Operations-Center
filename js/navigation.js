@@ -50,7 +50,13 @@
     });
     cocher();
     dialogue.contenu.append(UI.element("p", {}, "Couleur d’accent"), groupe, info);
-    if (app.dataset.espace === "joueur") {
+    optionsLocales(dialogue, info);
+    dialogue.actions.appendChild(UI.bouton("Terminer", function () { dialogue.fermer(); }, { icon: "check" }));
+    dialogue.focaliser(groupe.querySelector('[aria-pressed="true"]'));
+  }
+
+  function optionsLocales(dialogue, info) {
+    if (["joueur", "officier"].includes(app.dataset.espace)) {
       const compact = UI.caseACocher("format-clan", "Vue compacte de mon profil",
         document.documentElement.dataset.format === "compact");
       compact.controle.addEventListener("change", function () {
@@ -63,7 +69,7 @@
       if (installation) dialogue.contenu.append(UI.bouton("Installer MPP", async function () {
         const demande = installation;
         installation = null;
-        dialogue.fermer();
+          global.MPPDialog.fermer(true);
         await demande?.prompt().catch(() => {});
       }));
       else if (!global.matchMedia("(display-mode: standalone)").matches) {
@@ -71,8 +77,6 @@
           "Sur mobile, utilise « Ajouter à l’écran d’accueil » dans le menu du navigateur si proposé. Connexion Internet requise."));
       }
     }
-    dialogue.actions.appendChild(UI.bouton("Terminer", function () { dialogue.fermer(); }, { icon: "check" }));
-    dialogue.focaliser(groupe.querySelector('[aria-pressed="true"]'));
   }
 
   function fermerMenu(rendreFocus) {
@@ -132,7 +136,7 @@
         ["gestion", "Compétitions du clan", "trophy", actions.gestion]
       ];
       if (State.etat.estSuperAdmin) gestion.push(["demandes", "Liaisons Discord", "discord", actions.demandes]);
-      gestion.push(["journal", "Historique", "history", actions.journal]);
+      gestion.push(["journal", "Journal d’activité", "history", actions.journal]);
       groupe("Gestion du clan", gestion);
       groupe("Mon espace", [
         ["securite", "Sécurité officier", "key", actions.securite],
@@ -204,7 +208,7 @@
     nav.inert = barre.inert = false;
     nav.setAttribute("aria-label", profil.type === "direction" ? "Administration du clan" : "Navigation du clan");
     for (const [titre, liens] of profil.groupes) if (liens.length) groupe(titre, liens);
-    groupe("Préférences", [["couleurs", "Apparence", "palette", personnaliser]]);
+    groupe("Préférences", [["couleurs", "Apparence", "palette", profil.apparence || personnaliser]]);
     const court = global.matchMedia("(max-width: 979px)").matches;
     menu = UI.bouton("Menu", basculer, {
       icon: court ? "menu" : "panneau", title: "Menu", className: "nav-toggle", ariaLabel: "Menu"
@@ -218,14 +222,21 @@
       menu, UI.element("span", { className: "nav-lieu" }, profil.espace),
       UI.element("strong", { className: "nav-clan" }, profil.repere),
       UI.element("span", { className: "identite" }, [
-        global.MPPIcons.creerIcone(profil.type === "direction" ? "shield-check" : "users"),
-        UI.element("span", {}, profil.nom)
+        global.MPPIcons.creerIcone(profil.type === "joueur" ? "users" : "shield-check"),
+        UI.element("span", {}, profil.type === "direction" ? profil.nom : "Connecté · " + profil.nom)
       ]), quitter);
     global.scrollTo(0, 0);
   }
 
+  function suspendre() {
+    if (nav.hidden || barre.hidden) return false;
+    fermerMenu(false);
+    nav.inert = barre.inert = true;
+    return true;
+  }
+
   global.MPPNavigation = Object.freeze({
-    afficherEspace,
+    afficherEspace, optionsLocales, suspendre,
     actualiser,
     configurer: function (fonctions) { actions = fonctions; },
     selectionner: function (nom) { section = nom; }

@@ -1,6 +1,7 @@
-import { retrouver, retenir, effacerBrouillon } from "./brouillon.mjs?v=0.14.1";
-import { calendrier, datesProgrammees, synthese } from "./calendrier.mjs?v=0.14.1";
-import { programmation } from "./programmation.mjs?v=0.14.1";
+import { retrouver, retenir, effacerBrouillon } from "./brouillon.mjs?v=0.15.0";
+import { calendrier, datesProgrammees, synthese } from "./calendrier.mjs?v=0.15.0";
+import { programmation } from "./programmation.mjs?v=0.15.0";
+import { creerPilotage } from "./officier.mjs?v=0.15.0";
 // Vue du membre. Chaque lecture et chaque décision repassent par la session du serveur.
 const dateParis = new Intl.DateTimeFormat("fr-FR", {
   weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris"
@@ -21,7 +22,8 @@ const messages = {
 };
 
 export function creerActivites({
-  client, membre, attente, actif, courant, profil, incident, element, bouton, groupe, secondaire, texte, note, identite
+  client, membre, attente, actif, courant, profil, incident, element, bouton, groupe, secondaire, texte, note, identite,
+  grades, demandes
 }) {
   const ui = window.MPPUI;
   const presences = window.MPPPresences;
@@ -31,10 +33,13 @@ export function creerActivites({
   const titre = (s) => element("h3", {}, s);
   const entete = (s) => element("p", { className: "wg-rubrique" }, s);
   const options = (liste) => liste.map(value => ({ value, label: value }));
-  function afficher(nom, contenu, actualiser, message) {
-    membre("Espace membre", nom,
-      groupe(retour(), secondaire("Actualiser", () => actualiser(), "refresh")),
-      message && note(message), contenu);
+  const pilote = creerPilotage({ membre, appeler, bouton, secondaire, element, groupe, texte, note,
+    actif, courant, grades, gestion, demandes, feuille });
+  function afficher(nom, contenu, actualiser, message, libelle = nom) {
+    const cadre = nom === "Par compétition" || nom === "Compétitions du clan";
+    membre(nom, libelle, message && note(message), contenu,
+      groupe(cadre ? secondaire("Retour", pilote.accueil, "arrow-left") : retour(),
+        secondaire("Actualiser", () => actualiser(), "refresh")));
   }
 
   async function appeler(action, valeurs, suite, recharger) {
@@ -88,14 +93,34 @@ export function creerActivites({
         jour: d.jour, version: d.version, statut: choix.statut, horaires: choix.horairesDisponibles
       }, () => planning("Réponse enregistrée pour " + d.nom + "."), planning);
     });
-    membre("Mes présences", d.nom, texte(dateJour(d)), d.description && texte(d.description), form,
-      groupe(secondaire("Retour aux présences", () => planning())));
+    membre("Mes compétitions", d.nom, texte(dateJour(d)), d.description && texte(d.description), form,
+      groupe(secondaire("Retour aux dates", () => planning(null, d.competition))));
   }
 
-  function planning(message) {
+  function agenda() {
     return appeler("planning", {}, ({ jours }) => {
+      membre("Calendrier personnel", "Calendrier personnel", calendrier(jours, element, bouton));
+    }, agenda);
+  }
+
+  function ficheCompetition(c, ...actions) {
+    return element("section", { className: "wg-carte competition-card" }, [
+      titre(c.nom), element("p", { className: "competition-etat", dataset: { etat: c.statut } }, c.statut),
+      c.description && texte(c.description), actions
+    ]);
+  }
+
+  function planning(message, selection) {
+    return appeler("planning", {}, ({ jours }) => {
+      const parId = new Map();
+      for (const d of jours) {
+        const cle = d.competition ?? d.jour;
+        if (!parId.has(cle)) parId.set(cle, { nom: d.nom, description: d.description,
+          statut: d.ouverture, jours: [] });
+        parId.get(cle).jours.push(d);
+      }
       const cartes = liste => liste.map(d => carte(
-        entete(dateJour(d)), titre(d.nom),
+        titre(dateJour(d)),
         texte(presences.horaires(d.horaires).join(" · ") || "Horaires à préciser"),
         element("strong", {}, d.statut + (d.dispos ? " · " + d.dispos.split(",").join(" · ") : "")),
         d.suivi && note("Après validation de ton dossier, reconfirme ta réponse sous 24 h. Il reste " +
@@ -108,21 +133,24 @@ export function creerActivites({
           icon: "calendar", ariaLabel: "Répondre pour " + d.nom + " le " + dateJour(d)
         }) : texte("Les réponses sont fermées.")
       ));
-      const resultats = element("div", { className: "dates-mpp", tabIndex: -1 });
-      function filtrer(selection) {
-        resultats.replaceChildren(secondaire("Toutes les dates", () => {
-          resultats.replaceChildren(...cartes(jours));
-          resultats.focus();
-        }), ...cartes(selection));
-        resultats.focus();
+      function ouvrir(c) {
+        membre("Mes compétitions", c.nom, c.description && texte(c.description),
+          groupe(secondaire("Retour aux compétitions", () => planning(), "arrow-left")),
+          element("div", { className: "dates-mpp" }, cartes(c.jours)));
       }
-      resultats.append(...cartes(jours));
-      afficher("Mes présences", jours.length ? [calendrier(jours, filtrer, element, bouton), resultats] :
-        texte("Aucune date à venir pour ton grade."), planning, message);
+      if (parId.has(selection)) return ouvrir(parId.get(selection));
+      afficher("Mes compétitions", jours.length ? [...parId.values()].map(c => {
+        const d = c.jours[0], fin = c.jours.at(-1);
+        const aConfirmer = c.jours.filter(j => j.suivi).length;
+        return ficheCompetition(c,
+          texte(d === fin ? dateJour(d) : c.jours.length + " journées · " + dateJour(d) + " – " + dateJour(fin)),
+          aConfirmer > 0 && note("Présences à reconfirmer · " + aConfirmer),
+          groupe(bouton("Ouvrir", () => ouvrir(c), { icon: "eye", ariaLabel: "Ouvrir " + c.nom })));
+      }) : texte("Aucune date à venir pour ton grade."), planning, message);
     });
   }
 
-  function feuille(c, d) {
+  function feuille(c, d, sansReponse = false, revenir = () => gestion(true)) {
     return appeler("generales", { jour: d.jour, version: c.version }, ({ membres }) => {
       const lignes = membres.map(m => element("li", {}, [
         element("strong", {}, m.pseudo), element("span", {},
@@ -150,6 +178,7 @@ export function creerActivites({
       }));
       objectif.controle.addEventListener("input", () => cibles.forEach(f => f()));
       const filtre = ui.select({ id: "statuts-equipe", label: "Réponses de la journée",
+        value: sansReponse ? "Non renseigné" : "Tous les joueurs",
         options: options(["Tous les joueurs", ...presences.statuts]) });
       const heure = ui.select({ id: "heure-equipe", label: "Disponibilité",
         options: options(["Toute la journée", ...heures]) });
@@ -169,14 +198,14 @@ export function creerActivites({
       filtre.controle.addEventListener("change", filtrer);
       heure.controle.addEventListener("change", filtrer);
       filtrer();
-      membre("Présences du clan", c.nom, texte(dateJour(d)),
+      membre("Par compétition", c.nom, texte(dateJour(d)),
         note("Présents sur la journée · " + total + " sur " + membres.length + "   /   Sans réponse · " +
           membres.filter(m => m.statut === "Non renseigné").length),
         heures.length > 0 && [resume, objectif.groupe],
         element("div", { className: "filtres-feuille" }, [filtre.groupe, heures.length > 0 && heure.groupe]), compteur,
         lignes.length ? element("ul", { className: "wg-feuille" }, lignes) : texte("Aucun joueur éligible."),
-        groupe(secondaire("Retour aux dates", () => gestion(true))));
-    }, () => gestion(true));
+        groupe(secondaire("Retour aux dates", revenir)));
+    }, revenir);
   }
 
   function reprendre() {
@@ -185,7 +214,7 @@ export function creerActivites({
     return appeler("competitions", {}, ({ competitions: liste }) => {
       const source = liste.find(v => v.competition === b.competition);
       if (b.competition && (!source || source.version !== b.version)) {
-        return membre("Compétitions", "Vérifier la version",
+        return membre("Compétitions du clan", "Vérifier la version",
           note("La compétition a changé. Ta saisie est affichée ci-dessous pour comparaison. Aucune modification envoyée.", true),
           texte(b.champs.nom), texte(b.champs.description), texte(b.champs.date + " · " + b.champs.horaires),
           secondaire("Revoir les compétitions", () => gestion(false)));
@@ -286,7 +315,7 @@ export function creerActivites({
     };
     contenu.addEventListener("input", modification);
     contenu.addEventListener("change", modification);
-    membre("Compétitions", !c ? "Nouvelle compétition" : dateSeule ? "Ajouter une date" : "Modifier la compétition",
+    membre("Compétitions du clan", !c ? "Nouvelle compétition" : dateSeule ? "Ajouter une date" : "Modifier la compétition",
       contenu, groupe(secondaire("Annuler", () => gestion(false))));
   }
 
@@ -297,21 +326,48 @@ export function creerActivites({
         ". Seules les dates à venir sans réponse ni rappel peuvent être retirées.", "Retirer", true,
       () => appeler("retirerDate", { competition: c.competition, version: c.version, jour: d.jour },
         () => gestion(false, "Date retirée."), actualiser));
-      const fiches = liste.map(c => carte(entete(c.statut), titre(c.nom), c.description && texte(c.description),
-        !consulter && texte("Accès · " + publicCompetition(c.public)),
-        c.jours.length ? c.jours.map(d => element("div", { className: "wg-ligne" }, [
-          element("div", {}, [element("strong", {}, dateJour(d)),
-            texte(presences.horaires(d.horaires).join(" · "))]),
-          consulter ? secondaire("Voir la feuille", () => feuille(c, d), "users") :
+      function changerEtat(c) {
+        const statut = c.statut === "Ouverte" ? "Fermée" : "Ouverte";
+        const action = statut === "Fermée" ? "Fermer" : "Ouvrir";
+        return confirmer(action + " les inscriptions ?", c.nom + " · Toutes les dates de cette compétition.",
+          action, false, () => appeler("modifier", { competition: c.competition, version: c.version,
+            nom: c.nom, description: c.description || "", statut },
+          () => gestion(false, statut === "Fermée" ? "Inscriptions fermées." : "Inscriptions ouvertes."), actualiser));
+      }
+      const fiches = liste.map(c => {
+        if (consulter) {
+          if (!c.jours.length) return ficheCompetition(c, texte("Aucune date programmée."));
+          const aujourdHui = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(new Date());
+          const prochaine = c.jours.find(d => d.date >= aujourdHui) || c.jours.at(-1);
+          const choix = ui.select({ id: "feuille-" + c.competition, label: "Date de jeu", value: String(prochaine.jour),
+            options: c.jours.map(d => ({ value: String(d.jour), label: dateJour(d) })) });
+          const selection = () => c.jours.find(d => d.jour === Number(choix.controle.value));
+          return ficheCompetition(c, c.jours.length > 1 ? choix.groupe : texte(dateJour(prochaine)),
+            groupe(bouton("Consulter les présences", () => feuille(c, selection()), { icon: "clipboard-list" }),
+              secondaire("Voir les sans réponse", () => feuille(c, selection(), true), "users")));
+        }
+        const listeDates = element("div", { className: "dates-mpp", id: "dates-" + c.competition, hidden: true }, [
+          c.jours.length ? c.jours.map(d => element("div", { className: "wg-ligne" }, [
+            element("div", {}, [element("strong", {}, dateJour(d)), texte(presences.horaires(d.horaires).join(" · "))]),
             secondaire("Retirer", () => retirer(c, d), "x")
-        ])) : texte("Aucune date programmée."),
-        !consulter && groupe(secondaire("Modifier", () => editer(c), "pencil"),
-          secondaire("Ajouter une date", () => editer(c, true), "plus"))
-      ));
-      afficher(consulter ? "Présences du clan" : "Compétitions", [
-        !consulter && (proposition() || bouton("Nouvelle compétition", () => editer(), { icon: "plus" })),
-        fiches.length ? fiches : texte("Aucune compétition disponible.")
-      ], actualiser, message);
+          ])) : texte("Aucune date programmée."),
+          groupe(secondaire("Ajouter une date", () => editer(c, true), "plus"))
+        ]);
+        const dates = secondaire("Dates", () => {
+          listeDates.hidden = !listeDates.hidden;
+          dates.setAttribute("aria-expanded", String(!listeDates.hidden));
+        }, "calendar");
+        dates.setAttribute("aria-controls", listeDates.id);
+        dates.setAttribute("aria-expanded", "false");
+        return ficheCompetition(c, texte("Accès · " + publicCompetition(c.public)),
+          groupe(secondaire("Modifier", () => editer(c), "pencil"), dates,
+            c.statut === "Ouverte" ? secondaire("Fermer", () => changerEtat(c), "x") :
+              bouton("Ouvrir", () => changerEtat(c), { icon: "eye" })), listeDates);
+      });
+      afficher(consulter ? "Par compétition" : "Compétitions du clan", [
+        fiches.length ? fiches : texte("Aucune compétition disponible."),
+        !consulter && (proposition() || groupe(bouton("Nouvelle compétition", () => editer(), { icon: "plus" })))
+      ], actualiser, message, consulter ? "Tableaux de présences" : "Gestion des compétitions");
     });
   }
 
@@ -323,9 +379,9 @@ export function creerActivites({
       r.active ? "Désactiver" : "Activer", false, () => appeler("modifierRappels",
         { active: !r.active, revision: r.revision },
         () => rappels(r.active ? "Rappels désactivés." : "Rappels activés."), rappels));
-      afficher("Mes rappels", [carte(titre(r.active ? "Rappels activés" : "Rappels désactivés"),
+      afficher("Paramètres des rappels Discord", [carte(titre(r.active ? "Rappels activés" : "Rappels désactivés"),
         texte("Tu peux recevoir un message privé sur Discord 12 h et 2 h avant ton premier créneau de jeu."),
-        texte("Après la reprise de ton dossier, tu as 24 h pour reconfirmer tes présences à venir dans « Mes présences »."),
+        texte("Après la reprise de ton dossier, tu as 24 h pour reconfirmer tes présences à venir dans « Mes compétitions »."),
         r.lie ? bouton(r.active ? "Désactiver les rappels" : "Activer les rappels", changer) :
           [note("Fais vérifier ton compte Discord par un supérieur pour recevoir les rappels."),
             secondaire("Ouvrir Discord", () => discord(), "discord")])], rappels, message);
@@ -341,7 +397,7 @@ export function creerActivites({
       const generer = () => appeler("codeDiscord", { operation: crypto.randomUUID() }, ({ code, fin }) => {
         const limite = new Date(fin);
         const affichage = element("strong", { className: "wg-code" }, code);
-        membre("Discord", "Lier mon compte", texte("Utilise la commande /lier dans le serveur Discord du clan avec ce code."),
+        membre("Liaison Discord", "Lier mon compte", texte("Utilise la commande /lier dans le serveur Discord du clan avec ce code."),
           affichage, texte("Valable jusqu’à " + limite.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris" }) +
             " (Paris). Garde ce code privé. Un supérieur vérifiera ta demande."),
           groupe(secondaire("Vérifier ma demande", () => discord(), "refresh")));
@@ -355,7 +411,7 @@ export function creerActivites({
       }, discord);
       const statut = window.MPPDiscord.presentation({ discordLie: r.lie });
       const demande = r.demande === "en_attente_validation";
-      afficher("Discord", [
+      afficher("Liaison Discord", [
         element("ol", { className: "parcours-discord" }, [
           element("li", {}, r.lie || demande ? "Compte confirmé avec /lier" : "Utilise /lier sur Discord"),
           element("li", {}, r.lie ? "Liaison validée" : demande ? "Validation en attente" : "Validation par un supérieur"),
@@ -376,16 +432,26 @@ export function creerActivites({
   }
 
   return (p) => {
-    const personnel = [], gestionClan = [];
-    if (p.grade < 11 && p.droits?.presence === true) {
-      personnel.push(["Mes présences", "Calendrier personnel", "calendar", () => planning()],
-        ["Mes rappels", "Rappels privés", "message-circle", () => rappels()]);
+    const personnel = [], compte = [], pilotage = [], gestionClan = [];
+    const lien = (nom, icone, lancer) => [nom, nom, icone, lancer];
+    const jouer = p.grade < 11 && p.droits?.presence === true;
+    if (jouer) {
+      personnel.push(lien("Mes compétitions", "trophy", () => planning()),
+        lien("Calendrier personnel", "calendar", agenda));
     }
-    if (p.droits?.discord === true) personnel.push(["Discord", "Liaison Discord", "discord", () => discord()]);
-    if (p.grade <= 4 && p.droits?.presencesGenerales === true)
-      gestionClan.push(["Présences du clan", "Feuilles de présence", "users", () => gestion(true)]);
-    if (p.grade <= 4 && p.droits?.competitions === true)
-      gestionClan.push(["Compétitions", "Gestion des compétitions", "trophy", () => gestion(false)]);
-    return { personnel, gestionClan, proposition, saisir, planning, rappels, discord };
+    if (p.droits?.discord === true) {
+      compte.push(lien("Liaison Discord", "discord", () => discord()));
+      if (jouer) compte.push(lien("Paramètres des rappels Discord", "message-circle", () => rappels()));
+    }
+    if (p.grade <= 4 && p.droits?.presencesGenerales === true && p.droits?.competitions === true) {
+      compte.push(lien("Espace officier", "shield-check", pilote.accueil));
+      pilotage.push(lien("Vue d’ensemble", "grille", pilote.accueil),
+        lien("Aujourd’hui", "calendar-check", pilote.aujourdHui),
+        lien("Par compétition", "clipboard-list", () => gestion(true)));
+      gestionClan.push(lien("Effectif", "users", () => pilote.effectif()),
+        lien("Compétitions du clan", "trophy", () => gestion(false)),
+        lien("Journal d’activité", "history", pilote.journal));
+    }
+    return { personnel, compte, pilotage, gestionClan, proposition, planning, discord, effectif: pilote.effectif };
   };
 }

@@ -1,7 +1,8 @@
-import { effacerBrouillon } from "./brouillon.mjs?v=0.14.1";
-import { aVenir } from "./calendrier.mjs?v=0.14.1";
-import { clientWargaming } from "./client-wargaming.mjs?v=0.14.1";
-import { creerActivites } from "./activites-wg.mjs?v=0.14.1";
+import { effacerBrouillon } from "./brouillon.mjs?v=0.15.0";
+import { aVenir } from "./calendrier.mjs?v=0.15.0";
+import { clientWargaming } from "./client-wargaming.mjs?v=0.15.0";
+import { creerActivites } from "./activites-wg.mjs?v=0.15.0";
+import { apparence, appliquerCouleur, retirerCouleur } from "./apparence.mjs?v=0.15.0";
 
 const grades = [
   "", "Commandant", "Commandant en second", "Officier du personnel",
@@ -40,6 +41,7 @@ export async function demarrerAcces() {
 
   function ecran(rubrique, titre, ...enfants) {
     arreter();
+    ui.effacerStatut();
     navigation.afficherEspace(null);
     const entete = element("h2", { tabIndex: -1 }, titre);
     zone.replaceChildren(element("div", { className: "wg-vue" }, [
@@ -53,6 +55,7 @@ export async function demarrerAcces() {
   }
 
   function accueil(message, erreur = false) {
+    retirerCouleur();
     profilActif = liens = undefined;
     const demarrer = async () => {
       const id = attente("Redirection vers Wargaming…");
@@ -72,7 +75,7 @@ export async function demarrerAcces() {
       element("div", { className: "entree-privee" }, bouton("Administration", async () => {
         const id = attente("Ouverture de l’administration…");
         try {
-          const { administration } = await import("./administration.mjs?v=0.14.1");
+          const { administration } = await import("./administration.mjs?v=0.15.0");
           if (id === vue) {
             effacerBrouillon();
             administration({ accueil, ecran, config, grades });
@@ -82,6 +85,16 @@ export async function demarrerAcces() {
   }
 
   function attente(titre) {
+    // Rester dans l’espace en cours sans laisser une ancienne fiche à l’écran.
+    if (profilActif && navigation.suspendre()) {
+      arreter();
+      ui.effacerStatut();
+      const entete = element("h2", { tabIndex: -1 }, titre);
+      zone.replaceChildren(element("div", { className: "wg-vue" }, entete));
+      zone.setAttribute("aria-busy", "true");
+      entete.focus();
+      return ++vue;
+    }
     const id = ecran("Accès au clan", titre);
     zone.setAttribute("aria-busy", "true");
     return id;
@@ -89,6 +102,7 @@ export async function demarrerAcces() {
 
   async function deconnexion(expiration = false) {
     if (expiration !== true) effacerBrouillon();
+    profilActif = liens = undefined;
     const id = attente("Déconnexion…");
     const r = await client.fermer();
     if (vue !== id) return;
@@ -97,16 +111,41 @@ export async function demarrerAcces() {
     else accueil("Accès effacé de cet onglet. La fermeture sur le serveur reste à confirmer.", true);
   }
 
+  function preferences() {
+    const compte = profilActif;
+    apparence(compte, async couleur => {
+      const id = vue;
+      const r = await client.clan("apparence", { ancienne: compte.couleur ?? null, couleur })
+        .catch(() => ({ etat: "indisponible" }));
+      if (vue !== id || compte !== profilActif) return;
+      if (r.etat === "refus") return incident(r);
+      if (r.etat === "conflit") return profil("Couleur modifiée sur un autre appareil. Le choix le plus récent est affiché.");
+      if (r.etat !== "ok" || r.couleur !== couleur) {
+        appliquerCouleur(compte.couleur);
+        return ui.statut("Enregistrement non confirmé. Actualise ton profil avant de réessayer.", "error");
+      }
+      compte.couleur = couleur;
+      appliquerCouleur(couleur);
+      ui.statut("Couleur enregistrée sur ton compte.", "success");
+      armer();
+    });
+  }
+
   function membre(rubrique, titre, ...enfants) {
     ecran(rubrique, titre, ...enfants);
     if (profilActif && liens) {
       const section = rubrique === "Espace membre" ? titre : rubrique;
+      const cadre = liens.pilotage.concat(liens.gestionClan).some(([cle]) => cle === section);
+      appliquerCouleur(profilActif.couleur);
       navigation.afficherEspace({
-        type: "joueur", espace: "Espace joueur", repere: "[-MPP1]", nom: profilActif.pseudo,
-        quitter: deconnexion, section: titre === profilActif.pseudo ? "accueil" : section,
-        groupes: [
-          ["Mon espace", [["accueil", "Accueil du clan", "grille", () => profil()], ...liens.personnel]],
-          ["Gestion du clan", liens.gestionClan]
+        type: cadre ? "officier" : "joueur", espace: cadre ? "Espace officier" : "Espace joueur",
+        repere: "[-MPP1]", nom: profilActif.pseudo, quitter: deconnexion, section, apparence: preferences,
+        groupes: cadre ? [
+          ["Pilotage", liens.pilotage], ["Gestion du clan", liens.gestionClan],
+          ["Mon espace", [["retour", "Espace joueur", "house", () => profil()]]]
+        ] : [
+          ["Mon espace", [["Accueil du clan", "Accueil du clan", "grille", () => profil()], ...liens.personnel]],
+          ["Mon compte", liens.compte]
         ]
       });
       zone.querySelector("h2")?.focus({ preventScroll: true });
@@ -146,10 +185,12 @@ export async function demarrerAcces() {
   }
   const activites = creerActivites({
     client, membre, attente, actif: id => vue === id, courant: () => vue, profil,
-    incident, element, bouton, groupe, secondaire, texte, note, identite: () => profilActif
+    incident, element, bouton, groupe, secondaire, texte, note, identite: () => profilActif,
+    grades, demandes: lireDemandes
   });
   function incident(r) {
     if (r.etat === "indisponible" && client.aUneSession()) {
+      retirerCouleur();
       profilActif = liens = undefined;
       membre("Espace membre", "Vérification indisponible",
         note("Le serveur ne peut pas confirmer tes droits. Actualise ton profil avant de continuer.", true),
@@ -205,7 +246,7 @@ export async function demarrerAcces() {
     const r = await client.decider(dossier, accord);
     if (vue !== enCours) return;
     if (!Object.hasOwn(decisions, r.etat)) return incident(r);
-    return profil(decisions[r.etat]);
+    return liens.effectif(decisions[r.etat]);
   }
 
   function demande(d) {
@@ -219,6 +260,24 @@ export async function demarrerAcces() {
     ]);
   }
 
+  async function lireDemandes() {
+    const p = profilActif;
+    if (p.grade > 3 || p.droits?.valider !== true) return { nombre: 0 };
+    const id = vue;
+    const file = await client.file();
+    if (vue !== id) return null;
+    if (file.etat !== "file" || !Array.isArray(file.dossiers)) {
+      incident(file);
+      return null;
+    }
+    const dossiers = file.dossiers.filter(d => gradeValide(d.wot) && gradeValide(d.grade) &&
+      d.wot > p.grade && d.grade > p.grade && d.pseudo !== p.pseudo);
+    return { nombre: dossiers.length, zone: element("section", { className: "wg-file" }, [
+      element("h3", {}, "Demandes à valider · " + dossiers.length),
+      dossiers.length ? element("ul", {}, dossiers.map(demande)) : texte("Aucune demande en attente.")
+    ]) };
+  }
+
   async function profil(message) {
     const id = attente("Contrôle du clan et du grade…");
     const p = await client.moi();
@@ -227,30 +286,20 @@ export async function demarrerAcces() {
         !gradeValide(p.grade) || !gradeValide(p.wot) || p.grade < p.wot) return incident(p);
     profilActif = p;
     liens = activites(p);
-    let demandes;
-    if (p.grade <= 3 && p.droits?.valider === true) {
-      const file = await client.file();
-      if (vue !== id) return;
-      if (file.etat !== "file" || !Array.isArray(file.dossiers)) return incident(file);
-      const dossiers = file.dossiers.filter((d) => gradeValide(d.wot) && gradeValide(d.grade) &&
-        d.wot > p.grade && d.grade > p.grade && d.pseudo !== p.pseudo);
-      demandes = element("section", { className: "wg-file" }, [
-        element("h3", {}, "Demandes à valider · " + dossiers.length),
-        dossiers.length ? element("ul", {}, dossiers.map(demande)) : texte("Aucune demande en attente.")
-      ]);
-    }
+    const demandes = await lireDemandes();
+    if (!demandes || vue !== id) return;
     const icone = window.MPPIcons.creerIcone;
     const ligne = (iconeNom, classe, libelle, valeur) => element("div", { className: "cartouche " + classe }, [
       icone(iconeNom), element("div", {}, [element("span", {}, libelle), element("strong", {}, valeur)])
     ]);
-    const jouer = liens.personnel.find(([k]) => k === "Mes présences");
-    const discord = liens.personnel.find(([k]) => k === "Discord");
+    const jouer = liens.personnel.length > 0;
+    const discord = p.droits?.discord === true;
     let accueilJoueur;
-    if (jouer && p.repere) {
-      const r = await client.clan("accueil");
+    if (p.repere && (jouer || discord)) {
+      const r = await client.clan(jouer ? "accueil" : "discord");
       if (vue !== id) return;
       if (r.etat === "refus") return incident(r);
-      if (r.etat === "ok" && Array.isArray(r.jours)) accueilJoueur = r;
+      if (r.etat === "ok" && (!jouer || Array.isArray(r.jours))) accueilJoueur = r;
     }
     const agenda = aVenir(accueilJoueur?.jours || []);
     const prochain = agenda[0];
@@ -260,7 +309,7 @@ export async function demarrerAcces() {
       prochain.ouverture !== "Ouverte" ? "Inscriptions fermées" : prochain.statut === "Non renseigné" ? "Réponse attendue" : prochain.statut
     ].filter(Boolean).join(" · ");
     const notifications = [];
-    if (accueilJoueur) {
+    if (accueilJoueur && jouer) {
       const relances = agenda.filter(d => d.suivi);
       for (const d of relances) notifications.push([
         "Reconfirmer · " + d.nom + " · " + Math.max(1, Number(d.suivi.minutes)) + " min restantes",
@@ -268,48 +317,42 @@ export async function demarrerAcces() {
       ]);
       const aRepondre = agenda.filter(d => d.ouverture === "Ouverte" && d.statut === "Non renseigné");
       if (aRepondre.length) notifications.push(["Dates sans réponse · " + aRepondre.length, () => liens.planning(), "calendar"]);
-      if (discord && !accueilJoueur.lie) notifications.push(["Vérifier ma liaison Discord", () => liens.discord(), "discord"]);
-      else if (accueilJoueur.lie && !accueilJoueur.active) notifications.push(["Configurer mes rappels privés", () => liens.rappels(), "message-circle"]);
     }
-    const centre = accueilJoueur && element("section", { className: "centre-mpp" }, [
-      element("h3", {}, "Notifications · " + notifications.length),
-      notifications.length ? element("div", { className: "wg-actions" },
-        notifications.map(([s, f, ic]) => secondaire(s, f, ic))) :
-        texte("Tout est à jour pour les prochaines dates.")
-    ]);
+    if (demandes.nombre && liens.pilotage.length) {
+      notifications.push(["Demandes à valider · " + demandes.nombre, () => liens.effectif(), "users"]);
+    }
     const banniere = element("section", { className: "affiche-clan" }, [
-      element("span", { className: "surtitre" }, [icone("trophy"), prochain ? "Prochaine compétition" : "World of Tanks"]),
-      element("h3", {}, prochain ? prochain.nom : jouer ? "Mes compétitions" : "Mon espace clan"),
-      element("p", { className: "accroche" }, details || (jouer
-        ? (accueilJoueur ? "Aucune date à venir pour le moment." : "Consulte les prochaines dates et indique tes disponibilités.")
-        : "Retrouve le clan sur Discord et suis l’évolution de ton grade.")),
-      prochain?.ouverture === "Ouverte" && !prochain.suivi ?
-        bouton(prochain.statut === "Non renseigné" ? "Indiquer ma présence" : "Modifier ma réponse",
-          () => liens.saisir(prochain), { icon: "calendar" }) :
-        jouer ? bouton("Voir le calendrier", jouer[3], { icon: "calendar" }) :
-        discord && bouton("Lier mon compte Discord", discord[3], { icon: "discord" })
+      element("span", { className: "surtitre" }, [icone("trophy"), "World of Tanks"]),
+      element("h3", {}, jouer ? "Mes compétitions" : "Mon espace clan"),
+      element("p", { className: "accroche" }, prochain ? prochain.nom + " · " + details :
+        jouer ? "Retrouve les événements du clan et indique tes disponibilités." :
+          "Retrouve le clan sur Discord et suis l’évolution de ton grade."),
+      jouer ? bouton("Consulter mes compétitions", () => liens.planning(), { icon: "eye" }) :
+        discord && bouton("Ma liaison Discord", () => liens.discord(), { icon: "discord" })
     ]);
     const fiche = element("section", { className: "fiche-joueur" }, [
       element("h3", {}, "Mon profil"), ligne("users", "membre", "Pseudo", p.pseudo),
-      ligne("shield-check", "grade", "Grade MPP", grades[p.grade]),
-      ligne("trophy", "membre", "World of Tanks", grades[p.wot]),
-      accueilJoueur && ligne("discord", "lie", "Discord", accueilJoueur.lie
-        ? (accueilJoueur.active ? "Rappels activés" : "Lié · Rappels désactivés") : "Liaison à vérifier")
+      ligne("shield-check", "grade", "Rôle dans le clan", grades[p.grade]),
+      discord && ligne("discord", accueilJoueur?.lie ? "lie" : "attente", "Liaison",
+        !accueilJoueur ? "À vérifier" : accueilJoueur.lie ? "Discord lié" : "Discord non lié")
     ]);
-    const acces = [...liens.personnel, ...liens.gestionClan].map(([nom, , ic, lancer]) => secondaire(nom, lancer, ic));
-    membre("Accueil du clan", p.pseudo,
+    const acces = liens.compte.map(([, nom, ic, lancer]) => secondaire(
+      nom === "Espace officier" ? "Accéder à l’espace officier" : nom === "Liaison Discord" ?
+        (accueilJoueur?.lie ? "Vérifier ma liaison Discord" : "Lier mon compte Discord") : "Régler mes rappels", lancer, ic));
+    membre("Accueil du clan", "Accueil",
       element("div", { className: "sous-entete" }, [
         texte(new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })),
         secondaire("Actualiser", () => profil(), "refresh")
       ]),
       message && note(message),
-      liens.proposition(),
       p.wot < p.grade && note("Ton grade MPP reste inchangé tant que la promotion n’est pas validée."),
       element("div", { className: "accueil-grille" }, [banniere, fiche]),
-      centre,
       acces.length > 0 && element("section", { className: "acces-clan" }, [
         element("h3", {}, "Accès rapides"), element("nav", { ariaLabel: "Activités du clan", className: "wg-navigation" }, acces)
-      ]), demandes, accueilJoueur && historiqueJoueur(accueilJoueur.historique || []));
+      ]),
+      notifications.length > 0 && groupe(...notifications.map(([s, f, ic]) => secondaire(s, f, ic))),
+      liens.proposition(),
+      accueilJoueur?.historique?.length > 0 && historiqueJoueur(accueilJoueur.historique));
   }
 
   function historiqueJoueur(dates) {

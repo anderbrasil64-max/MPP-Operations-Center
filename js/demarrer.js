@@ -1,6 +1,6 @@
 /* Point d’entrée public. Les tests de l’ancienne interface restent hors de l’artefact. */
 window.MPPSession.toutEffacer();
-import("./acces-wg.mjs?v=0.14.1")
+import("./acces-wg.mjs?v=0.15.0")
   .then(({ demarrerAcces }) => demarrerAcces())
   .catch(() => {
     if (window.location.hash.startsWith("#mpp-wg=")) {

@@ -1,3 +1,9 @@
+## Alpha 0.15.0 · 27 décembre 2026
+
+- L’accueil affiche un seul rôle dans le profil. « Mes compétitions » regroupe les soirées par compétition. Le calendrier personnel affiche les dates, tes réponses et tes créneaux en lecture seule.
+- « Mon compte » sépare la liaison Discord du réglage des rappels. Les officiers habilités y retrouvent leur tableau de bord, les présences du jour et par compétition, l’effectif, les compétitions et le journal d’activité.
+- « Apparence » propose six couleurs et une palette personnalisée. La couleur est enregistrée sur le compte et commune aux deux espaces. Tu la retrouves à la connexion, même sur un autre appareil.
+
 ## Alpha 0.14.1 · 27 décembre 2026
 
 - Dans « Compétitions », choisir « Une journée » ou « Plusieurs jours ». Pour une période, sélectionner les jours de la semaine puis saisir les horaires communs, en heure de Paris. Les bornes sont incluses quand leur jour est coché.

@@ -31,6 +31,11 @@ export async function verifierActivites({ scenario, post, sessions, joueurs, lir
       }
       const gestion = await appeler(grade, "competitions");
       assert.equal(gestion.status, grade <= 4 ? 200 : 403);
+      for (const action of ["tableau", "aujourdhui", "effectif", "journal"]) {
+        const vue = await appeler(grade, action);
+        assert.equal(vue.status, grade <= 4 ? 200 : 403, action);
+        if (grade > 4) assert.deepEqual(Object.keys(vue).sort(), ["etat", "status"]);
+      }
       if (grade === 1) tournoi = gestion.competitions.find(c => c.nom === entree.nom);
       const consultation = await appeler(grade, "planning");
       assert.equal(consultation.status, grade < 11 ? 200 : 403);
@@ -66,6 +71,41 @@ export async function verifierActivites({ scenario, post, sessions, joueurs, lir
     });
   }
 
+  await scenario("Couleur privée liée au compte, concurrence et validation du format", async () => {
+    const origine = await lire("select joueur,revision,grade from mpp_wg.liens order by joueur");
+    const enregistrer = (g, couleur, ancienne = null) => appeler(g, "apparence", { ancienne, couleur });
+    for (const c of ["#123", "#11ff00ff", "url(x)", "red", null, 123, "#ffaabb\n"]) {
+      assert.equal((await enregistrer(4, c)).status, 422);
+    }
+    assert.equal((await appeler(4, "apparence", { couleur:"#acbd12", ancienne:null, joueur:1 })).status, 422);
+    assert.equal((await enregistrer(4, "#123456")).status, 200);
+    assert.equal((await enregistrer(4, "#123456")).status, 200);
+    assert.equal((await enregistrer(4, "#fedcba")).status, 409);
+    assert.equal((await enregistrer(4, "#fedcba", "#123456")).status, 200);
+    assert.equal((await enregistrer(11, "#994422")).status, 200);
+    assert.equal((await post("moi", {}, sessions[4])).couleur, "#fedcba");
+    assert.equal((await post("moi", {}, sessions[11])).couleur, "#994422");
+    assert.equal((await post("moi", {}, sessions[5])).couleur, null);
+    assert.deepEqual(await lire("select joueur,revision,grade from mpp_wg.liens order by joueur"), origine);
+    assert.equal((await post("clan", {action:"apparence",couleur:"#aaaaaa", ancienne:null})).status,403);
+  });
+  await scenario("Tableau et journal limités aux membres et aux actions du clan", async () => {
+    const tableau = await appeler(4, "tableau");
+    const { membres } = await appeler(4, "effectif");
+    assert.equal(tableau.joueurs.total, membres.length);
+    assert.ok(tableau.competitions.ouvertes >= 4);
+    assert.ok(membres.length >= 11 && membres.every(m => Object.keys(m).sort().join() === "connexion,grade,pseudo,statut"));
+    const { lignes } = await appeler(4, "journal");
+    assert.ok(lignes.some(l => l.action === "Compétition créée" && l.details === "Tournoi 4"));
+    assert.ok(lignes.every(l => Object.keys(l).sort().join() === "action,date,details,pseudo"));
+    const courte = await appeler(4, "creer", { ...creer(22), date: (await lire("select (now() at time zone 'Europe/Paris')::date::text as d"))[0].d, public: "officiers" });
+    const { jours } = await appeler(4, "aujourdhui");
+    const journee = jours.find(d => d.nom === "Tournoi 22");
+    assert.ok(journee.membres.length && journee.membres.every(m => m.statut === "Non renseigné"));
+    assert.ok(!journee.membres.some(m => m.pseudo === joueurs[11].nom || m.pseudo === joueurs[4].nom));
+    const c = (await liste()).find(c => c.competition === courte.competition);
+    assert.equal((await appeler(4, "modifier", { ...selection(c), nom: "Journée spéciale", description: "", statut: "Fermée" })).status, 200);
+  });
   await scenario("Feuille limitée aux membres actifs et inscrits, saisie personnelle et horaires contrôlés", async () => {
     assert.equal((await liste()).filter(c => c.nom.startsWith("Tournoi ")).length, 4);
     const feuille = await appeler(4, "generales", { jour: tournoi.jours[0].jour, version: tournoi.version });

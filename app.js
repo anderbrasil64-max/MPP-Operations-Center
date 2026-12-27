@@ -1,7 +1,7 @@
 /* ==========================================================
    MPP OPERATIONS CENTER
    Orchestrateur frontend
-   Version Alpha 0.14.1 - Interface MPP
+   Version Alpha 0.15.0 - Interface MPP
    ========================================================== */
 
 (function initialiserMPP(global) {
@@ -14,7 +14,7 @@
     document.currentScript?.hasAttribute("data-banc-historique");
   if (!bancHistorique) {
     global.MPPSession.toutEffacer();
-    import("./js/acces-wg.mjs?v=0.14.1")
+    import("./js/acces-wg.mjs?v=0.15.0")
       .then(({ demarrerAcces }) => demarrerAcces())
       .catch(() => {
         if (global.location.hash.startsWith("#mpp-wg=")) {

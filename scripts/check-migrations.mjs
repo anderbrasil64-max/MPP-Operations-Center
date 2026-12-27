@@ -16,7 +16,7 @@ const directories = ["supabase/migrations", "supabase/postdeploy-migrations"];
 const files = [];
 for (const directory of directories) {
   for (const entry of await readdir(directory)) {
-    if (entry.includes("alpha_0_13_0") && entry.endsWith(".sql")) files.push(path.join(directory, entry));
+    if (/alpha_0_(13|15)_0_.*\.sql$/.test(entry)) files.push(path.join(directory, entry));
   }
 }
 files.sort();
@@ -75,4 +75,4 @@ for (const required of ["01_security_foundation", "02_identity_integrity_expand"
   if (!names.some((name) => name.includes(required))) errors.push(`Migration requise absente: ${required}`);
 }
 if (errors.length) throw new Error(errors.join("\n"));
-console.info(`Migrations validees statiquement: 1 transition, ${files.length} migrations 0.13, ${securityDefinerCount} signatures privilegiees.`);
+console.info(`Migrations validees statiquement: 1 transition, ${files.length} migrations versionnées, ${securityDefinerCount} signatures privilegiees.`);

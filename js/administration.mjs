@@ -1,4 +1,4 @@
-import { creerSessionDirection } from "./admin-auth.mjs?v=0.14.1";
+import { creerSessionDirection } from "./admin-auth.mjs?v=0.15.0";
 
 const date = new Intl.DateTimeFormat("fr-FR", {
   weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris"

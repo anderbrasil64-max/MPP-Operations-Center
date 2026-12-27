@@ -239,7 +239,7 @@ export function creerComptes(
     if (!vivante?.ok) return refus();
     if (route === "moi") {
       const profil = await une(
-        "select a.grade,a.wot,j.pseudo,l.dossier from mpp_wg.acteur(decode($1,'hex')) a " +
+        "select a.grade,a.wot,j.pseudo,l.dossier,l.couleur from mpp_wg.acteur(decode($1,'hex')) a " +
           "join mpp_wg.liens l on l.joueur=a.joueur " +
           "join public.joueurs j on j.id=a.joueur where a.controle>clock_timestamp()-interval '30 seconds' and mpp_wg.disponible()",
         [session],
@@ -248,6 +248,7 @@ export function creerComptes(
       const grade = Number(profil.grade);
       return repondre("actif", 200, {
         pseudo: profil.pseudo,
+        couleur: profil.couleur,
         // Repère de brouillon propre au dossier validé, sans pouvoir d'accès.
         repere: h("brouillon-mpp:" + profil.dossier),
         grade,

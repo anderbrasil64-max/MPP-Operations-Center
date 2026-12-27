@@ -18,7 +18,7 @@
   --or: #ffb364;
   --bleu: #7abfff;
   --violet: #baabff;
-  --photo: url("images/alpes-1920.webp?v=0.14.1");
+  --photo: url("images/alpes-1920.webp?v=0.15.0");
   --rail: clamp(228px, 17.5vw, 260px);
   --gouttiere: clamp(22px, 2.4vw, 44px);
   --rayon: 13px;
@@ -704,7 +704,7 @@ body:has(#modal-overlay) { overflow: hidden; }
 
 /* Alpha 0.14 · organisation du clan */
 @media (max-width: 760px) {
-  :root { --photo: url("images/alpes-1200.webp?v=0.14.1"); }
+  :root { --photo: url("images/alpes-1200.webp?v=0.15.0"); }
 }
 .chrono-mpp { display: block; margin-top: 6px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .preavis-mpp {
@@ -772,4 +772,95 @@ body:has(#modal-overlay) { overflow: hidden; }
   [data-espace="visiteur"] .wg-vue { gap: 13px; }
   [data-espace="visiteur"] .wg-entete { gap: 5px; }
   [data-espace="visiteur"] .entree-privee { padding-top: 5px; }
+}
+
+/* Les deux espaces Wargaming partagent le même profil et le même thème. */
+:is([data-espace="joueur"], [data-espace="officier"]) .wg-entete > .wg-rubrique { display: none; }
+:is([data-espace="joueur"], [data-espace="officier"]) .wg-navigation button {
+  justify-content: center; text-align: center; min-height: 48px;
+}
+:is([data-espace="joueur"], [data-espace="officier"]) .wg-navigation .button-icon { color: currentColor; }
+[data-espace="officier"] .wg-vue { gap: var(--espace); }
+#app[data-espace="officier"] .suivi-clan {
+  min-height: 240px; padding-block: 24px; background-position: center, center, 60% 48%;
+}
+.wg-vue .competition-card > .wg-actions button, .soiree-clan > .wg-actions button { flex: 0 1 auto; }
+.wg-vue .competition-card > .field-group { max-width: 430px; }
+.wg-vue .competition-card .dates-mpp { max-height: 60vh; overflow-y: auto; padding: 3px; }
+.wg-vue .competition-card .dates-mpp .wg-ligne { padding-block: 12px; }
+.wg-vue .competition-card .dates-mpp button { flex: 0 1 auto; }
+.wg-vue .competition-card > p.wg-texte { white-space: pre-line; }
+.totaux-clan { display: grid; gap: 12px; grid-auto-columns: minmax(0,1fr); grid-auto-flow: column; }
+.totaux-clan strong { font-size: 1.85rem; font-weight: 720; color: var(--teinte,var(--titre)); }
+.totaux-clan span { color: var(--texte); font-size: .9rem; }
+.soiree-clan { gap: 18px; }
+.soiree-clan .stat-card { background: var(--fond); }
+.data-table thead th button.secondary-button { background: none; border: 0; min-height: 36px; padding: 4px; }
+.wg-vue .agenda-mpp { gap: 18px; }
+.mois-mpp > span.hors-mois { background: transparent; }
+.mois-mpp > span, .wg-vue .mois-mpp button { min-height: clamp(58px,6.2vw,84px); }
+.wg-vue .mois-mpp button { display: flex; flex-direction: column; gap: 3px; padding: 6px; min-width: 0; }
+.mois-mpp > [aria-current] { outline: 1px solid var(--discret); outline-offset: -2px; }
+.mois-mpp button small { font-size: .76rem; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.mois-mpp button[aria-pressed="false"] { background: var(--nuance); color: var(--accent); border: 1px solid var(--accent); }
+.jour-personnel { padding: 14px 18px; border-radius: 9px; background: var(--fond); }
+.jour-personnel h4 { margin: 0 0 7px; color: var(--accent); }
+.jour-personnel h4::first-letter { text-transform: uppercase; }
+.jour-personnel .wg-ligne { padding: 6px 0; }
+.teinte-libre { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.teinte-libre > div { min-width: 0; }
+.teinte-libre input[type="color"] { height: 45px; padding: 4px; cursor: pointer; }
+.teinte-libre input[aria-invalid="true"] { border-color: var(--rouge); }
+:is(.wg-vue, .modal-actions) button:not([class]), :is(.wg-vue, .modal-actions) button[class=""],
+.wg-vue .mois-mpp button[aria-pressed="true"] {
+  background: var(--choix-compte,var(--accent)); color: var(--encre-compte,#0b0e11);
+  transition: border-color .15s, box-shadow .15s;
+}
+[data-accent="personnel"] :is(.wg-vue, .modal-actions) button:is([class=""],:not([class])) {
+  border-color: var(--accent);
+}
+[data-accent="personnel"] :is(.wg-vue, .modal-actions) button:is([class=""],:not([class])):hover:not(:disabled) {
+  filter: none; box-shadow: inset 0 0 0 1px var(--encre-compte);
+}
+@media (max-width: 1000px) and (min-width: 890px) {
+  [data-espace="officier"] .dashboard-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  [data-espace="officier"] .dashboard-card:last-child { grid-column: auto; }
+}
+@media (max-width: 889px) {
+  .totaux-clan { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-flow: row; gap: 8px; }
+  .totaux-clan > [data-etat="Compétitions"] { grid-column: 1/-1; flex-direction: row-reverse; justify-content: space-between; align-items: center; }
+  .totaux-clan strong { font-size: 1.5rem; }
+  .totaux-clan span { font-size: .86rem; }
+}
+@media (max-width: 680px) {
+  .wg-vue .agenda-mpp { padding: 12px; gap: 13px; }
+  .agenda-mpp .mois-mpp { gap: 4px; }
+  .mois-mpp > span, .wg-vue .mois-mpp button { min-height: 44px; padding: 0; }
+  .mois-mpp button small { display: none; }
+  .agenda-mpp .mois-entete button { padding: 7px; font-size: .8rem; }
+  .agenda-mpp .mois-entete h3 { font-size: .94rem; }
+  .wg-vue .wg-navigation button:last-child:nth-child(odd) { grid-column: 1/-1; }
+  .teinte-libre { gap: 8px; align-items: end; }
+  .teinte-libre label { font-size: .81rem; }
+  .soiree-clan .table-wrapper { background: var(--fond); }
+  [data-espace="officier"] .data-table { display: block; }
+  [data-espace="officier"] .data-table caption { display: block; }
+  [data-espace="officier"] .data-table thead:not(:has(button)) { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden; }
+  [data-espace="officier"] .data-table thead:has(button) th:not(:has(button)) { position: absolute; clip-path: inset(100%); }
+  [data-espace="officier"] .data-table tbody, [data-espace="officier"] .data-table tr { display: block; }
+  [data-espace="officier"] .data-table tbody tr { padding: 10px 14px; border-top: 1px solid var(--ligne); }
+  [data-espace="officier"] .data-table tbody tr > :is(td,th) {
+    display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap: 12px; padding: 4px 0;
+    min-width: 0; border-top: none; background: transparent; text-align: right;
+  }
+  [data-espace="officier"] .data-table tbody tr > :is(td,th)::before {
+    content: attr(data-label); font-size: .8rem; font-weight: 500; color: var(--discret); text-align: left;
+  }
+}
+@media (max-width: 400px) {
+  .teinte-libre { grid-template-columns: 1fr; }
+  .wg-vue .competition-card > .wg-actions button { flex: 1 1 110px; }
+  .agenda-mpp .mois-entete { display: grid; grid-template-columns: 1fr 1fr; }
+  .agenda-mpp .mois-entete h3 { grid-area: 1 / 1 / 2 / -1; }
+  .totaux-clan .stat-card { padding: 9px; }
 }
